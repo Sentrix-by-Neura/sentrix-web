@@ -1,7 +1,14 @@
+export const MAX_AC_WATT = 1000000;
+
+export function parseValidWatt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MAX_AC_WATT ? value : undefined;
+}
+
 export type DeviceLocationMeta = {
   unitName?: string;
   roomLocation?: string;
   locationPhotoUrl?: string;
+  watt?: number;
 };
 
 const STORAGE_PREFIX = "sentrix_device_location_meta_v1:";
@@ -28,12 +35,14 @@ export function saveDeviceLocationMeta(
   meta: DeviceLocationMeta,
 ): Record<string, DeviceLocationMeta> {
   const all = loadAllDeviceLocationMeta(userId);
+  const validWatt = parseValidWatt(meta.watt);
   const cleaned: DeviceLocationMeta = {
     unitName: meta.unitName?.trim() || undefined,
     roomLocation: meta.roomLocation?.trim() || undefined,
     locationPhotoUrl: meta.locationPhotoUrl || undefined,
+    watt: validWatt,
   };
-  if (!cleaned.unitName && !cleaned.roomLocation && !cleaned.locationPhotoUrl) {
+  if (!cleaned.unitName && !cleaned.roomLocation && !cleaned.locationPhotoUrl && cleaned.watt === undefined) {
     delete all[deviceId];
   } else {
     all[deviceId] = cleaned;

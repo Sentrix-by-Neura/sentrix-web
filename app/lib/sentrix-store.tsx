@@ -16,6 +16,7 @@ export type Device = {
   unitName?: string;
   roomLocation?: string;
   locationPhotoUrl?: string;
+  watt?: number;
 };
 export type DeviceClaim = { id: string; setup_token: string; expires_at: string };
 export type DeviceClaimStatus = { id: string; status: "pending" | "confirmed" | "expired"; expires_at: string; device?: DeviceRow };
@@ -50,6 +51,8 @@ export function findGroup(groups: Group[], route: string) {
   return legacy.length === 1 ? legacy[0] : undefined;
 }
 const mapGroup = (g: GroupRow): Group => ({ id: g.id, name: g.name, slug: `${slugify(g.name)}-${g.id}`, meshId: g.mesh_id, description: g.description ?? "" });
+const validWatt = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 1000000 ? value : undefined;
 const mapDevice = (d: DeviceRow, localMeta?: DeviceLocationMeta): Device => ({
   id: d.id, groupId: d.group_id ?? "", name: d.name || `Sensor ${d.mac_address}`,
   macAddress: mac(d.mac_address).match(/../g)?.join(":") ?? d.mac_address,
@@ -60,9 +63,12 @@ const mapDevice = (d: DeviceRow, localMeta?: DeviceLocationMeta): Device => ({
   unitName: localMeta?.unitName ?? d.unit_name ?? undefined,
   roomLocation: localMeta?.roomLocation ?? d.room_location ?? undefined,
   locationPhotoUrl: localMeta?.locationPhotoUrl ?? d.location_photo_url ?? undefined,
+  watt: validWatt(localMeta?.watt) ?? validWatt(d.watt),
 });
-const mapAlert = (a: AlertRow): Alert => ({ id: a.id, deviceId: a.device_id, groupId: a.group_id, timestamp: a.timestamp,
-  actualValue: a.actual_value, expectedMax: a.expected_max, expectedMin: a.expected_min, severity: a.severity, isResolved: a.is_resolved, userFeedback: a.user_feedback });
+const mapAlert = (a: AlertRow): Alert => ({
+  id: a.id, deviceId: a.device_id, groupId: a.group_id, timestamp: a.timestamp,
+  actualValue: a.actual_value, expectedMax: a.expected_max, expectedMin: a.expected_min, severity: a.severity, isResolved: a.is_resolved, userFeedback: a.user_feedback
+});
 
 export async function refreshData() {
   let owner = epoch;
@@ -84,8 +90,10 @@ export async function refreshData() {
     if (owner !== epoch || sequence !== refreshSequence) return;
     if (profile.error) throw new Error("Could not load your profile. Try refreshing.");
     const localMetaMap = loadAllDeviceLocationMeta(session.user.id);
-    publish({ groups, devices: deviceLists.flat().map(d => mapDevice(d, localMetaMap[d.id])), alerts: alerts.map(mapAlert), ready: true, error: null, userId: session.user.id,
-      userProfile: { ...DEFAULT_USER_PROFILE, name: session.user.user_metadata?.full_name || profile.data?.name || "User", email: session.user.email ?? "", role: profile.data?.role === "ADMIN" ? "System Administrator" : "Operator", avatarUrl: session.user.user_metadata?.avatar_url ?? "" } });
+    publish({
+      groups, devices: deviceLists.flat().map(d => mapDevice(d, localMetaMap[d.id])), alerts: alerts.map(mapAlert), ready: true, error: null, userId: session.user.id,
+      userProfile: { ...DEFAULT_USER_PROFILE, name: session.user.user_metadata?.full_name || profile.data?.name || "User", email: session.user.email ?? "", role: profile.data?.role === "ADMIN" ? "System Administrator" : "Operator", avatarUrl: session.user.user_metadata?.avatar_url ?? "" }
+    });
   } catch (error) {
     if (owner === epoch && sequence === refreshSequence) publish({ ...state, ready: true, error: message(error) });
   }
@@ -118,8 +126,13 @@ async function createGroup(name: string, description = ""): Promise<Group> {
   });
   return mapGroup(row);
 }
-export async function claimDevice(groupId: string, payload: { name: string; macAddress: string }): Promise<DeviceClaim> {
-  return mutation<DeviceClaim>(`/groups/${groupId}/devices`, { method: "POST", body: JSON.stringify({ name: payload.name, mac: payload.macAddress }) }, claim => {
+export async function claimDevice(groupId: string, payload: { name: string; macAddress: string; watt?: number }): Promise<DeviceClaim> {
+  const body: { name: string; mac: string; watt?: number } = { name: payload.name, mac: payload.macAddress };
+  const safeWatt = validWatt(payload.watt);
+  if (safeWatt !== undefined) {
+    body.watt = safeWatt;
+  }
+  return mutation<DeviceClaim>(`/groups/${groupId}/devices`, { method: "POST", body: JSON.stringify(body) }, claim => {
     if (!claim?.id || !/^[0-9a-f]{64}$/.test(claim.setup_token) || !Number.isFinite(Date.parse(claim.expires_at)) || Date.parse(claim.expires_at) <= Date.now()) {
       throw new Error("Invalid setup challenge. Check that the backend is updated, then restart sensor setup.");
     }
@@ -133,7 +146,7 @@ export async function getDeviceClaim(groupId: string, claimId: string, signal?: 
   const result = await apiRequest<DeviceClaimStatus>(`/groups/${groupId}/device-claims/${encodeURIComponent(claimId)}`, { signal }, session);
   if (owner !== epoch) throw new Error("Account changed. Refresh before continuing.");
   if (result?.id !== claimId || !["pending", "confirmed", "expired"].includes(result.status) ||
-      (result.status === "confirmed" && (!result.device?.id || result.device.group_id !== groupId || !!result.device.archived_at))) {
+    (result.status === "confirmed" && (!result.device?.id || result.device.group_id !== groupId || !!result.device.archived_at))) {
     throw new Error("Invalid device confirmation. Refresh the dashboard before retrying.");
   }
   if (result.status === "confirmed" && result.device) {
@@ -324,14 +337,22 @@ function updateDeviceLocation(deviceId: string, meta: DeviceLocationMeta) {
     devices: state.devices.map(d =>
       d.id === deviceId
         ? {
-            ...d,
-            unitName: nextMeta?.unitName,
-            roomLocation: nextMeta?.roomLocation,
-            locationPhotoUrl: nextMeta?.locationPhotoUrl,
-          }
+          ...d,
+          unitName: nextMeta?.unitName,
+          roomLocation: nextMeta?.roomLocation,
+          locationPhotoUrl: nextMeta?.locationPhotoUrl,
+          watt: nextMeta?.watt,
+        }
         : d
     ),
   });
+  if (supabase && "watt" in meta) {
+    try {
+      void supabase.from("devices").update({ watt: nextMeta?.watt ?? null }).eq("id", deviceId).then(() => { }, () => { });
+    } catch {
+      /* Best-effort sync; local metadata is already persisted. */
+    }
+  }
 }
 
 const actions = { createGroup, deleteGroup, claimDevice, getDeviceClaim, deleteDevice, updateDeviceLocation, submitAlertFeedback, resolveAlert, updateUserProfile, resetUserProfile, clearUserAvatar, refreshData };

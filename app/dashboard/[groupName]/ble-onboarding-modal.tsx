@@ -11,13 +11,15 @@ const setupSteps = ["Sensor", "PIN", "Wi-Fi", "Finish"];
 
 export function BleOnboardingModal({ group, onClose, initialScan }: { group: Group; onClose: () => void; initialScan?: Promise<ScanResult> }) {
   const { t } = useLanguage();
-  const { claimDevice, getDeviceClaim, devices, refreshData, userId } = useSentrix();
+  const { claimDevice, getDeviceClaim, updateDeviceLocation, devices, refreshData, userId } = useSentrix();
   const [step, setStep] = useState<"scan" | "pin" | "wifi" | "saved">("scan");
   const [hardware, setHardware] = useState<SentrixHardware | null>(null);
   const hardwareRef = useRef<SentrixHardware | null>(null);
   const mounted = useRef(false);
   const [pin, setPin] = useState("");
   const [name, setName] = useState("");
+  const [watt, setWatt] = useState("");
+  const submittedWattRef = useRef<number | undefined>(undefined);
   const [ssid, setSsid] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -37,15 +39,16 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
   const currentStep = { scan: 0, pin: 1, wifi: 2, saved: 3 }[step];
   const setupComplete = step === "saved" && telemetrySeen;
   const owner = useRef(userId);
-  const existingDeviceName = useRef<(mac: string) => string | undefined>(() => undefined);
+  const existingDevice = useRef<(mac: string) => { name: string; unitName?: string; roomLocation?: string; locationPhotoUrl?: string; watt?: number } | undefined>(() => undefined);
   useEffect(() => {
-    existingDeviceName.current = mac => devices.find(d => d.macAddress === mac && d.groupId === group.id)?.name;
+    existingDevice.current = mac => devices.find(d => d.macAddress === mac && d.groupId === group.id);
   }, [devices, group.id]);
   const acceptScan = useCallback((result: ScanResult) => {
     setBusy(false);
     if (typeof result === "string") { setError(result); return; }
     hardwareRef.current = result;
-    setHardware(result); setName(existingDeviceName.current(result.macAddress) ?? result.name); setStep("pin"); setError("");
+    const found = existingDevice.current(result.macAddress);
+    setHardware(result); setName(found?.name ?? result.name); setWatt(found?.watt != null ? String(found.watt) : ""); setStep("pin"); setError("");
   }, []);
 
   useEffect(() => {
@@ -78,6 +81,15 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
         if (cancelled) return;
         setError("");
         if (result.status === "confirmed" && result.device) {
+          if (typeof submittedWattRef.current === "number") {
+            const existing = existingDevice.current(hardwareRef.current?.macAddress ?? "");
+            updateDeviceLocation?.(result.device.id, {
+              unitName: result.device.unit_name ?? existing?.unitName,
+              roomLocation: result.device.room_location ?? existing?.roomLocation,
+              locationPhotoUrl: result.device.location_photo_url ?? existing?.locationPhotoUrl,
+              watt: submittedWattRef.current,
+            });
+          }
           setClaimedId(result.device.id);
           setPendingClaim(null);
           void refreshData();
@@ -94,7 +106,7 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
     const timer = setInterval(poll, 2000);
     void poll();
     return () => { cancelled = true; controller.abort(); clearInterval(timer); };
-  }, [step, pendingClaim, claimedId, claimExpired, group.id, userId, getDeviceClaim, refreshData]);
+  }, [step, pendingClaim, claimedId, claimExpired, group.id, userId, getDeviceClaim, updateDeviceLocation, refreshData]);
   async function scan() {
     setBusy(true); setError("");
     hardwareRef.current?.device.gatt?.disconnect();
@@ -106,6 +118,13 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
   async function authenticate(event: FormEvent) {
     event.preventDefault();
     if (!hardware || busy) return;
+    if (watt.trim() !== "") {
+      const parsedWatt = Number(watt.trim());
+      if (!Number.isInteger(parsedWatt) || parsedWatt <= 0 || parsedWatt > 1000000) {
+        setError("Enter a positive wattage in Watts (e.g. 750).");
+        return;
+      }
+    }
     setBusy(true); setError("");
     try {
       await authenticateSentrixHardware(hardware, pin);
@@ -134,8 +153,13 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
       if (!mounted.current) return;
       const started = Date.now();
       setSetupStartedAt(started);
+      const parsedWatt = watt.trim() !== "" ? Number(watt.trim()) : undefined;
+      if (parsedWatt !== undefined && (!Number.isInteger(parsedWatt) || parsedWatt <= 0 || parsedWatt > 1000000)) {
+        throw new Error("Enter a positive wattage in Watts (e.g. 750).");
+      }
+      submittedWattRef.current = parsedWatt;
       phase = "claim";
-      const claim = await claimDevice(group.id, { name: name.trim(), macAddress: hardware.macAddress });
+      const claim = await claimDevice(group.id, { name: name.trim(), macAddress: hardware.macAddress, watt: parsedWatt });
       if (!mounted.current) return;
       phase = "transfer";
       await provisionSentrixHardware(hardware, { ssid, password, pin, mesh_id: group.meshId, setup_token: claim.setup_token });
@@ -174,6 +198,25 @@ export function BleOnboardingModal({ group, onClose, initialScan }: { group: Gro
         {step === "pin" && <form onSubmit={authenticate} className="mt-5 space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">{hardware?.macAddress}</p>
           <label className="block text-sm">{t("Sensor name")}<input autoFocus required maxLength={100} value={name} onChange={e => setName(e.target.value)} className={inputClass} /></label>
+          <div>
+            <label htmlFor="sensor-watt" className="block text-sm">{t("AC Rated Power (Watt)")}</label>
+            <div className="relative">
+              <input
+                id="sensor-watt"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={1000000}
+                step={1}
+                required
+                placeholder={t("e.g. 750")}
+                value={watt}
+                onChange={e => setWatt(e.target.value.replace(/[^\d]/g, ""))}
+                className={`${inputClass} pr-10`}
+              />
+              <span aria-hidden="true" className="pointer-events-none absolute right-3 bottom-0 flex min-h-11 items-center text-sm font-medium text-[var(--text-secondary)]">W</span>
+            </div>
+          </div>
           <label className="block text-sm">{t("Hardware PIN")}<input type="password" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ""))} aria-describedby="pin-help" className={inputClass} /></label>
           <p id="pin-help" className="text-sm text-[var(--text-muted)]">{t("Enter the six-digit PIN printed on your hardware.")}</p>
           <button type="submit" disabled={busy || pin.length !== 6} className={buttonClass}>{t(busy ? "Checking PIN…" : "Verify hardware")}</button>

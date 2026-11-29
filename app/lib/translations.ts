@@ -511,4 +511,8 @@ export const indonesian: Record<string, string> = {
   "Room & AC photo": "Foto Ruangan & AC",
   "Tap photo to enlarge": "Ketuk foto untuk memperbesar",
   "← Back to Dashboard": "← Kembali ke Dasbor",
+  "AC Rated Power (Watt)": "Daya Listrik AC (Watt)",
+  "e.g. 750": "mis. 750",
+  "Enter a positive wattage in Watts (e.g. 750).": "Masukkan daya positif dalam Watt (mis. 750).",
+  "Rated Power": "Daya Terukur",
 };

@@ -177,7 +177,7 @@ function LocationDetailContent() {
                         </p>
                       )}
                       <p className="font-mono text-xs text-[var(--text-muted)]">
-                        {device.unitName ? `${device.name} · ` : ""}{device.macAddress}
+                        {device.unitName ? `${device.name} · ` : ""}{device.macAddress}{typeof device.watt === "number" && device.watt > 0 ? ` · ${device.watt} W` : ""}
                       </p>
                     </div>
                     <button

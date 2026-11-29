@@ -18,6 +18,7 @@ function EditLocationModal({ device, onClose }: { device: Device; onClose: () =>
   const { updateDeviceLocation } = useSentrix();
   const [unitName, setUnitName] = useState(device.unitName ?? "");
   const [roomLocation, setRoomLocation] = useState(device.roomLocation ?? "");
+  const [watt, setWatt] = useState(device.watt != null ? String(device.watt) : "");
   const [photoUrl, setPhotoUrl] = useState(device.locationPhotoUrl ?? "");
   const [error, setError] = useState("");
   const [processingPhoto, setProcessingPhoto] = useState(false);
@@ -40,11 +41,21 @@ function EditLocationModal({ device, onClose }: { device: Device; onClose: () =>
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    let parsedWatt: number | undefined;
+    if (watt.trim() !== "") {
+      const numericWatt = Number(watt.trim());
+      if (!Number.isInteger(numericWatt) || numericWatt <= 0 || numericWatt > 1000000) {
+        setError("Enter a positive wattage in Watts (e.g. 750).");
+        return;
+      }
+      parsedWatt = numericWatt;
+    }
     try {
       updateDeviceLocation(device.id, {
         unitName,
         roomLocation,
         locationPhotoUrl: photoUrl || undefined,
+        watt: parsedWatt,
       });
       onClose();
     } catch (err) {
@@ -103,6 +114,29 @@ function EditLocationModal({ device, onClose }: { device: Device; onClose: () =>
             className="mt-1.5 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-base font-normal text-[var(--text-primary)] sm:text-sm"
           />
         </label>
+
+        <div>
+          <label htmlFor="ac-unit-watt-input" className="block text-sm font-medium text-[var(--text-primary)]">
+            {t("AC Rated Power (Watt)")}
+          </label>
+          <div className="relative">
+            <input
+              id="ac-unit-watt-input"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={1000000}
+              step={1}
+              value={watt}
+              onChange={(e) => setWatt(e.target.value.replace(/[^\d]/g, ""))}
+              placeholder={t("e.g. 750")}
+              className="mt-1.5 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 pr-10 text-base font-normal text-[var(--text-primary)] sm:text-sm"
+            />
+            <span aria-hidden="true" className="pointer-events-none absolute right-3 bottom-0 flex min-h-11 items-center text-sm font-medium text-[var(--text-secondary)]">
+              W
+            </span>
+          </div>
+        </div>
 
         <div className="space-y-2">
           <div className="flex items-center gap-1.5">
@@ -276,6 +310,9 @@ function SensorAnalyticsContent() {
           </div>
           <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
             {device.unitName ? `${device.name} · ` : ""}{device.macAddress}
+            {typeof device.watt === "number" && device.watt > 0 && (
+              <> · <span className="font-medium text-[var(--text-primary)]">{t("Rated Power")}: {device.watt} W</span></>
+            )}
           </p>
           {device.roomLocation && (
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
