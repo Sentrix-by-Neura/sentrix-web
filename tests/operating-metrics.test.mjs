@@ -32,7 +32,7 @@ const render = (changes = {}) => renderToStaticMarkup(createElement(component.Op
 test("operating summary shows each measurement once without redundant details", () => {
   const html = render();
   for (const text of [/27.5°C/, /24.0°C/, />ON</, /0.12/]) assert.match(html, text);
-  for (const label of ["RMS Current", "Room Temperature", "Target Temperature", "AC Status"]) assert.equal(html.split(`>${label}<`).length - 1, 1);
+  for (const label of ["RMS Current", "Discharge Air Temperature", "Target Temperature", "AC Status"]) assert.equal(html.split(`>${label}<`).length - 1, 1);
   assert.doesNotMatch(html, /Normal RMS Current Range|AC Power/);
   assert.match(html, /aria-label="About AC status".*on or off.*watts \(W\)/);
   assert.doesNotMatch(html, /Backend contact|Go service|Last |Command heard|Measured current|standby|Room temperature is measured|Expected safe range|<time/);
@@ -60,7 +60,7 @@ test("failed refresh preserves last values with a visible error and empty data s
   assert.match(render({ error: "Network unavailable" }), /27.5°C/);
   assert.equal((render({ reading: null }).match(/Unknown/g) || []).length, 4);
   assert.match(render({ reading: null, loading: true }), /aria-busy="true"/);
-  assert.match(render({ reading: null, loading: true }), /Loading room temperature/);
+  assert.match(render({ reading: null, loading: true }), /Loading discharge air temperature/);
   assert.doesNotMatch(render({ reading: null, loading: true }), />OFF<|0.0°C/);
   assert.match(render({ reading: { ...reading, rms_current: NaN } }), /Unknown/);
 });

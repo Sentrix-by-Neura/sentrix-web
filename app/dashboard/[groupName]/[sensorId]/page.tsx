@@ -461,14 +461,14 @@ function SensorAnalyticsContent() {
                     <>
                       <button
                         type="button"
-                        onClick={() => { void submitAlertFeedback(alert.id, true).catch(() => {}); }}
+                        onClick={() => { void submitAlertFeedback(alert.id, true).catch(() => { }); }}
                         className={styles.control}
                       >
                         {t("Valid Issue")}
                       </button>
                       <button
                         type="button"
-                        onClick={() => { void submitAlertFeedback(alert.id, false).catch(() => {}); }}
+                        onClick={() => { void submitAlertFeedback(alert.id, false).catch(() => { }); }}
                         className={styles.control}
                       >
                         {t("False Alarm")}
@@ -478,7 +478,7 @@ function SensorAnalyticsContent() {
                   {!device.archivedAt && !alert.isResolved && (
                     <button
                       type="button"
-                      onClick={() => { void resolveAlert(alert.id).catch(() => {}); }}
+                      onClick={() => { void resolveAlert(alert.id).catch(() => { }); }}
                       className={`${styles.control} ${styles.resolve}`}
                     >
                       {t("Resolve")}
