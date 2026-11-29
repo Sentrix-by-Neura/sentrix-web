@@ -29,7 +29,7 @@ export function HelpPopover({ label, title, children, className = "" }: HelpPopo
       if (!trigger || !popover) return;
 
       const margin = 12;
-      const gap = 8;
+      const gap = 4;
       const rect = trigger.getBoundingClientRect();
       const popRect = popover.getBoundingClientRect();
       const vw = window.innerWidth;
@@ -93,29 +93,33 @@ export function HelpPopover({ label, title, children, className = "" }: HelpPopo
         aria-expanded={open}
         aria-haspopup="dialog"
         title={label}
-        style={{ minHeight: "1.375rem", minWidth: "1.375rem" }}
+        style={{ minHeight: "2.75rem", minWidth: "2.75rem" }}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`inline-flex h-[1.375rem] w-[1.375rem] shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--canvas)] text-[var(--text-muted)] transition hover:border-amber-500/50 hover:text-amber-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 ${
-          open ? "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400" : ""
-        } ${className}`}
+        className={`group -m-2 inline-flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-amber-500 ${className}`}
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          className="h-[0.75rem] w-[0.75rem]"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <span
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--canvas)] text-[var(--text-secondary)] transition group-hover:border-amber-500/50 group-hover:text-amber-500 ${
+            open ? "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400" : ""
+          }`}
         >
-          <path d="M8 7v4.5" />
-          <circle cx="8" cy="4.25" r="0.75" fill="currentColor" stroke="none" />
-        </svg>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            className="h-4 w-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M8 7v4.5" />
+            <circle cx="8" cy="4.25" r="0.9" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
       </button>
 
       {open && typeof document !== "undefined" && createPortal(
@@ -131,13 +135,13 @@ export function HelpPopover({ label, title, children, className = "" }: HelpPopo
             left: pos ? `${pos.left}px` : "-9999px",
             visibility: pos ? "visible" : "hidden",
           }}
-          className={`surface-card z-50 w-max max-w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-[var(--border)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)] shadow-xl ${
+          className={`surface-card z-50 w-max max-w-[min(22rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto break-words rounded-xl border border-[var(--border)] p-4 text-base leading-relaxed text-[var(--text-primary)] shadow-xl sm:text-sm sm:leading-relaxed ${
             isDark ? "dark" : "light"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
             {title ? (
-              <p className="font-semibold text-[var(--text-primary)]">{title}</p>
+              <p className="text-base font-semibold text-[var(--text-primary)] sm:text-[0.9375rem]">{title}</p>
             ) : (
               <span />
             )}
@@ -145,13 +149,13 @@ export function HelpPopover({ label, title, children, className = "" }: HelpPopo
               type="button"
               onClick={() => setOpen(false)}
               aria-label={t("Close dialog")}
-              style={{ minHeight: "1.5rem", minWidth: "1.5rem" }}
-              className="-mr-1 -mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              style={{ minHeight: "2.5rem", minWidth: "2.5rem" }}
+              className="-mr-2 -mt-2 flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-base text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
               ✕
             </button>
           </div>
-          <div className={title ? "mt-2" : "-mt-1 pr-5"}>{children}</div>
+          <div className={title ? "mt-2" : "-mt-1 pr-6"}>{children}</div>
         </div>,
         document.body
       )}
