@@ -111,6 +111,7 @@ function AlertsContent() {
         <div>
           <Link
             href="/dashboard"
+            data-tour="alerts-back-dashboard"
             className="mb-2 inline-flex min-h-10 items-center text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           >
             {t("← Back to Dashboard")}
@@ -152,7 +153,7 @@ function AlertsContent() {
         )}
 
         {/* Filter Controls (Top Bar) */}
-        <div className="surface-card rounded-2xl border border-[var(--border)] p-4 shadow-sm">
+        <div data-tour="alerts-filters" className="surface-card rounded-2xl border border-[var(--border)] p-4 shadow-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {/* Filter 1: Date */}
             <div>
@@ -268,6 +269,7 @@ function AlertsContent() {
                   key={alert.id}
                   data-context-type="alert"
                   data-context-id={alert.id}
+                  data-tour-alert={alert.id}
                   className={`surface-card rounded-2xl border transition shadow-sm ${
                     device?.archivedAt || alert.isResolved
                       ? "border-[var(--border)] opacity-85"

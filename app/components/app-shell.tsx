@@ -49,6 +49,7 @@ function AlertsLink() {
       href="/alerts"
       aria-label={unresolvedCount > 0 ? `${t("Alerts")} (${unresolvedCount} ${t("unresolved")})` : t("Alerts")}
       title={t("Alerts")}
+      data-tour="alerts-link"
       className="relative flex size-9 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
     >
       <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

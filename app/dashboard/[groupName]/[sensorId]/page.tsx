@@ -321,7 +321,7 @@ function SensorAnalyticsContent() {
           )}
         </div>
 
-        <div className={styles.headerActions}>
+        <div data-tour="sensor-header-actions" className={styles.headerActions}>
           {!device.archivedAt && (
             <button
               type="button"
@@ -402,9 +402,13 @@ function SensorAnalyticsContent() {
         <EditLocationModal device={device} onClose={() => setShowEditLocation(false)} />
       )}
 
-      <OperatingMetrics device={device} {...operating} />
+      <div data-tour="sensor-metrics">
+        <OperatingMetrics device={device} {...operating} />
+      </div>
 
-      <TelemetryChart key={device.id} deviceId={device.id} />
+      <div data-tour="sensor-chart">
+        <TelemetryChart key={device.id} deviceId={device.id} />
+      </div>
 
       <section aria-label={t("Anomaly history")} className={styles.panel}>
         <div className={styles.sectionHeader}>

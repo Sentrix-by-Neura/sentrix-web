@@ -28,6 +28,198 @@ export type Alert = {
 };
 export type TelemetryRange = "1h" | "24h" | "7d";
 export type TelemetryPoint = ReturnType<typeof joinTelemetry>[number];
+export const DEMO_GROUP_ID = "demo-group-sentrix";
+export const DEMO_GROUP_SLUG = "demo-3rd-floor-office";
+export const DEMO_DEVICE_ID = "demo-sensor-ac-1";
+export const DEMO_ALERT_ID = "demo-alert-spike-1";
+const DEMO_DISMISSED_PREFIX = "sentrix_demo_dismissed_v1:";
+
+export function isDemoGroupId(id: string | null | undefined): boolean {
+  return id === DEMO_GROUP_ID;
+}
+
+export function isDemoDeviceId(id: string | null | undefined): boolean {
+  return id === DEMO_DEVICE_ID;
+}
+
+let demoForcedUserId: string | null = null;
+let demoAlertOverride: { isResolved: boolean; userFeedback: boolean | null } | null = null;
+let demoDeviceMetaOverride: DeviceLocationMeta | null = null;
+
+function isDemoDismissed(userId: string): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(`${DEMO_DISMISSED_PREFIX}${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setDemoDismissed(userId: string, dismissed: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    const key = `${DEMO_DISMISSED_PREFIX}${userId}`;
+    if (dismissed) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+  } catch {
+    /* Storage may be disabled in private browsing. */
+  }
+}
+
+function shouldIncludeDemo(userId: string | null, realGroups: Group[]): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  if (demoForcedUserId === userId) return true;
+  return realGroups.length === 0 && !isDemoDismissed(userId);
+}
+
+function buildDemoRecords(nowMs = Date.now()): { group: Group; device: Device; alert: Alert } {
+  const spikeTime = new Date(nowMs - 90 * 60_000).toISOString();
+  const calStart = new Date(nowMs - 14 * 24 * 3_600_000).toISOString();
+  const calEnd = new Date(nowMs - 7 * 24 * 3_600_000).toISOString();
+  const group: Group = {
+    id: DEMO_GROUP_ID,
+    name: "Demo · 3rd Floor Office",
+    slug: DEMO_GROUP_SLUG,
+    meshId: "DEMO00000001",
+    description: "Sample location group for the interactive Sentrix walkthrough.",
+  };
+  const device: Device = {
+    id: DEMO_DEVICE_ID,
+    groupId: DEMO_GROUP_ID,
+    name: "ESP32-DEMO-01",
+    macAddress: "DE:MO:00:00:00:01",
+    status: "ACTIVE",
+    calibrationStartedAt: calStart,
+    calibrationEndsAt: calEnd,
+    lastSeen: new Date(nowMs - 8_000).toISOString(),
+    archivedAt: null,
+    mqttConnected: true,
+    unitName: demoDeviceMetaOverride?.unitName ?? "Demo Split AC #1",
+    roomLocation: demoDeviceMetaOverride?.roomLocation ?? "3rd Floor · Meeting Room A",
+    locationPhotoUrl: demoDeviceMetaOverride?.locationPhotoUrl,
+    watt: demoDeviceMetaOverride?.watt ?? 1200,
+  };
+  const alert: Alert = {
+    id: DEMO_ALERT_ID,
+    deviceId: DEMO_DEVICE_ID,
+    groupId: DEMO_GROUP_ID,
+    timestamp: spikeTime,
+    actualValue: 8.65,
+    expectedMin: 3.2,
+    expectedMax: 5.8,
+    severity: "CRITICAL",
+    isResolved: demoAlertOverride?.isResolved ?? false,
+    userFeedback: demoAlertOverride?.userFeedback ?? null,
+  };
+  return { group, device, alert };
+}
+
+function withDemoWorkspace(
+  userId: string | null,
+  realGroups: Group[],
+  realDevices: Device[],
+  realAlerts: Alert[],
+): { groups: Group[]; devices: Device[]; alerts: Alert[] } {
+  const cleanGroups = realGroups.filter(g => g.id !== DEMO_GROUP_ID);
+  const cleanDevices = realDevices.filter(d => d.id !== DEMO_DEVICE_ID);
+  const cleanAlerts = realAlerts.filter(a => a.id !== DEMO_ALERT_ID);
+  if (!shouldIncludeDemo(userId, cleanGroups)) {
+    return { groups: cleanGroups, devices: cleanDevices, alerts: cleanAlerts };
+  }
+  const demo = buildDemoRecords();
+  return {
+    groups: [demo.group, ...cleanGroups],
+    devices: [demo.device, ...cleanDevices],
+    alerts: [demo.alert, ...cleanAlerts],
+  };
+}
+
+function buildDemoHistory(range: TelemetryRange, requestedEnd: number | null, windowCount: number): HistoryWindow {
+  const now = Date.now();
+  const spanByRange: Record<TelemetryRange, number> = {
+    "1h": 60 * 60_000,
+    "24h": 24 * 60 * 60_000,
+    "7d": 7 * 24 * 60 * 60_000,
+  };
+  const stepByRange: Record<TelemetryRange, number> = {
+    "1h": 2 * 60_000,
+    "24h": 15 * 60_000,
+    "7d": 60 * 60_000,
+  };
+  const oldest = now - 7 * 24 * 60 * 60_000;
+  const end = Math.min(requestedEnd ?? now, now);
+  const span = spanByRange[range] * Math.max(1, windowCount);
+  const start = Math.max(oldest, end - span);
+  const stepMs = stepByRange[range];
+  const spikeCenter = now - 90 * 60_000;
+
+  const readings: ReadingRow[] = [];
+  const boundsMap = new Map<number, BoundRow>();
+
+  for (let ts = Math.floor(start / stepMs) * stepMs; ts <= end; ts += stepMs) {
+    if (ts < oldest) continue;
+    const hourStart = Math.floor(ts / 3_600_000) * 3_600_000;
+    const hourOfDay = new Date(ts).getHours();
+    const daytime = hourOfDay >= 7 && hourOfDay <= 20;
+    const lower = daytime ? 3.2 : 1.1;
+    const upper = daytime ? 5.8 : 2.6;
+    if (!boundsMap.has(hourStart)) {
+      boundsMap.set(hourStart, {
+        timestamp: new Date(hourStart).toISOString(),
+        lower_bound: lower,
+        upper_bound: upper,
+      });
+    }
+
+    const wave = Math.sin(ts / 1_800_000) * 0.55 + Math.cos(ts / 4_300_000) * 0.35;
+    let rms = daytime ? 4.45 + wave : 1.75 + wave * 0.4;
+    if (Math.abs(ts - spikeCenter) <= Math.max(stepMs, 15 * 60_000)) {
+      rms = 8.65;
+    }
+    rms = Math.round(Math.max(0.4, rms) * 100) / 100;
+    readings.push({
+      timestamp: new Date(ts).toISOString(),
+      rms_current: rms,
+      max_rms_current: Math.round((rms + 0.25) * 100) / 100,
+    });
+  }
+
+  return {
+    start,
+    end,
+    oldest,
+    latest: now,
+    range,
+    points: joinTelemetry(readings, [...boundsMap.values()]),
+  };
+}
+
+function buildDemoOperatingReading(nowMs = Date.now()): OperatingReading {
+  return {
+    timestamp: new Date(nowMs - 5_000).toISOString(),
+    rms_current: 4.82,
+    current_temperature: 15.4,
+    target_temperature: 22.0,
+    remote_power_on: true,
+    remote_power_observed_at: new Date(nowMs - 5_000).toISOString(),
+    load_active: true,
+  };
+}
+
+function enableDemoWorkspace() {
+  if (typeof window === "undefined" || !state.userId) return;
+  demoForcedUserId = state.userId;
+  demoAlertOverride = null;
+  const merged = withDemoWorkspace(state.userId, state.groups, state.devices, state.alerts);
+  publish({ ...state, error: null, ...merged });
+}
+
+function disableDemoWorkspace(markDismissed = false) {
+  if (state.userId && markDismissed) setDemoDismissed(state.userId, true);
+  demoForcedUserId = null;
+  const merged = withDemoWorkspace(state.userId, state.groups, state.devices, state.alerts);
+  publish({ ...state, error: null, ...merged });
+}
 export type UserProfile = { name: string; email: string; avatarUrl?: string; role: string; phone?: string; department?: string };
 export const DEFAULT_USER_PROFILE: UserProfile = { name: "User", email: "", role: "Operator", department: "", phone: "", avatarUrl: "" };
 type StoreState = { groups: Group[]; devices: Device[]; alerts: Alert[]; userProfile: UserProfile; ready: boolean; error: string | null; userId: string | null };
@@ -40,7 +232,7 @@ const pendingMutations = new Set<string>();
 const serverSnapshot = empty();
 function publish(next: StoreState) { state = next; listeners.forEach(l => l()); }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
-function resetAccount(userId: string | null) { epoch++; refreshSequence++; publish({ ...empty(), userId }); }
+function resetAccount(userId: string | null) { epoch++; refreshSequence++; demoForcedUserId = null; demoAlertOverride = null; demoDeviceMetaOverride = null; publish({ ...empty(), userId }); }
 const message = (error: unknown) => error instanceof Error ? error.message : "Sentrix request failed. Try again.";
 const mac = (value: string) => value.replace(/[:-]/g, "").trim().toUpperCase();
 export const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group";
@@ -90,8 +282,14 @@ export async function refreshData() {
     if (owner !== epoch || sequence !== refreshSequence) return;
     if (profile.error) throw new Error("Could not load your profile. Try refreshing.");
     const localMetaMap = loadAllDeviceLocationMeta(session.user.id);
+    const merged = withDemoWorkspace(
+      session.user.id,
+      groups,
+      deviceLists.flat().map(d => mapDevice(d, localMetaMap[d.id])),
+      alerts.map(mapAlert),
+    );
     publish({
-      groups, devices: deviceLists.flat().map(d => mapDevice(d, localMetaMap[d.id])), alerts: alerts.map(mapAlert), ready: true, error: null, userId: session.user.id,
+      ...merged, ready: true, error: null, userId: session.user.id,
       userProfile: { ...DEFAULT_USER_PROFILE, name: session.user.user_metadata?.full_name || profile.data?.name || "User", email: session.user.email ?? "", role: profile.data?.role === "ADMIN" ? "System Administrator" : "Operator", avatarUrl: session.user.user_metadata?.avatar_url ?? "" }
     });
   } catch (error) {
@@ -157,15 +355,33 @@ export async function getDeviceClaim(groupId: string, claimId: string, signal?: 
   return result;
 }
 async function deleteGroup(id: string) {
+  if (id === DEMO_GROUP_ID) {
+    disableDemoWorkspace(true);
+    return;
+  }
   await mutation<void>(`/groups/${id}`, { method: "DELETE" }, () => publish({ ...state, error: null, groups: state.groups.filter(g => g.id !== id) }));
 }
 async function deleteDevice(id: string) {
+  if (id === DEMO_DEVICE_ID) {
+    publish({ ...state, error: null, devices: state.devices.filter(d => d.id !== id), alerts: state.alerts.filter(a => a.deviceId !== id) });
+    return;
+  }
   await mutation<void>(`/devices/${id}`, { method: "DELETE" }, () => publish({ ...state, error: null, devices: state.devices.filter(d => d.id !== id), alerts: state.alerts.filter(a => a.deviceId !== id) }));
 }
 async function submitAlertFeedback(id: string, feedback: boolean) {
+  if (id === DEMO_ALERT_ID) {
+    demoAlertOverride = { isResolved: demoAlertOverride?.isResolved ?? false, userFeedback: feedback };
+    publish({ ...state, error: null, alerts: state.alerts.map(a => a.id === id ? { ...a, userFeedback: feedback } : a) });
+    return;
+  }
   await mutation<AlertRow>(`/alerts/${id}/feedback`, { method: "PATCH", body: JSON.stringify({ user_feedback: feedback }) }, row => publish({ ...state, error: null, alerts: state.alerts.map(a => a.id === id ? mapAlert(row) : a) }));
 }
 async function resolveAlert(id: string) {
+  if (id === DEMO_ALERT_ID) {
+    demoAlertOverride = { isResolved: true, userFeedback: demoAlertOverride?.userFeedback ?? null };
+    publish({ ...state, error: null, alerts: state.alerts.map(a => a.id === id ? { ...a, isResolved: true } : a) });
+    return;
+  }
   await mutation<AlertRow>(`/alerts/${id}/resolve`, { method: "PATCH" }, row => publish({ ...state, error: null, alerts: state.alerts.map(a => a.id === id ? mapAlert(row) : a) }));
 }
 
@@ -193,6 +409,13 @@ export function useTelemetry(deviceId: string, range: TelemetryRange) {
     const controller = new AbortController();
     const owner = epoch;
     async function load() {
+      if (deviceId === DEMO_DEVICE_ID) {
+        await Promise.resolve();
+        if (!cancelled && owner === epoch) {
+          setResult({ key, points: buildDemoHistory(range, null, 1).points, loading: false, error: null });
+        }
+        return;
+      }
       try {
         const session = await authenticatedSession();
         if (cancelled || owner !== epoch || session.user.id !== userId) return;
@@ -234,6 +457,12 @@ export function useTelemetryHistory(deviceId: string, range: TelemetryRange, end
     let timer: ReturnType<typeof setTimeout>;
 
     async function load() {
+      if (deviceId === DEMO_DEVICE_ID) {
+        if (!controller.signal.aborted && owner === epoch) {
+          setResult({ scope, key, error: null, history: buildDemoHistory(range, end, windowCount) });
+        }
+        return;
+      }
       try {
         const session = await authenticatedSession();
         if (controller.signal.aborted || owner !== epoch || session.user.id !== userId) return;
@@ -308,6 +537,13 @@ export function useOperatingState(deviceId: string) {
     let cancelled = false, pending = false;
     const controller = new AbortController(), owner = epoch;
     async function load() {
+      if (deviceId === DEMO_DEVICE_ID) {
+        await Promise.resolve();
+        if (!cancelled && owner === epoch) {
+          setResult({ key, reading: buildDemoOperatingReading(), loading: false, error: null });
+        }
+        return;
+      }
       if (pending || document.visibilityState !== "visible") return;
       pending = true;
       try {
@@ -330,6 +566,24 @@ export function useOperatingState(deviceId: string) {
   return { reading, loading, error };
 }
 function updateDeviceLocation(deviceId: string, meta: DeviceLocationMeta) {
+  if (deviceId === DEMO_DEVICE_ID) {
+    demoDeviceMetaOverride = { ...meta };
+    publish({
+      ...state,
+      devices: state.devices.map(d =>
+        d.id === deviceId
+          ? {
+            ...d,
+            unitName: meta.unitName?.trim() || undefined,
+            roomLocation: meta.roomLocation?.trim() || undefined,
+            locationPhotoUrl: meta.locationPhotoUrl || undefined,
+            watt: validWatt(meta.watt),
+          }
+          : d
+      ),
+    });
+    return;
+  }
   const all = saveDeviceLocationMeta(state.userId, deviceId, meta);
   const nextMeta = all[deviceId];
   publish({
@@ -355,7 +609,7 @@ function updateDeviceLocation(deviceId: string, meta: DeviceLocationMeta) {
   }
 }
 
-const actions = { createGroup, deleteGroup, claimDevice, getDeviceClaim, deleteDevice, updateDeviceLocation, submitAlertFeedback, resolveAlert, updateUserProfile, resetUserProfile, clearUserAvatar, refreshData };
+const actions = { createGroup, deleteGroup, claimDevice, getDeviceClaim, deleteDevice, updateDeviceLocation, submitAlertFeedback, resolveAlert, updateUserProfile, resetUserProfile, clearUserAvatar, refreshData, enableDemoWorkspace, disableDemoWorkspace };
 type SentrixContextValue = StoreState & typeof actions;
 const SentrixContext = createContext<SentrixContextValue | null>(null);
 export function SentrixProvider({ children }: { children: ReactNode }) {

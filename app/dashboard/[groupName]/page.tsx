@@ -100,6 +100,7 @@ function LocationDetailContent() {
         <button
           type="button"
           id="add-device-to-group-button"
+          data-tour="add-device"
           onClick={openBleModal}
           className="inline-flex h-10 items-center gap-2 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-[#20170a] shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
         >
@@ -109,7 +110,7 @@ function LocationDetailContent() {
       </div>
 
       {/* Sensors Card Grid Section */}
-      <section aria-label={t("Sensors")} className="space-y-4">
+      <section data-tour="sensors-section" aria-label={t("Sensors")} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="eyebrow">{t("Sensors")}</h2>
@@ -158,11 +159,12 @@ function LocationDetailContent() {
                 key={device.id}
                 data-context-type="device"
                 data-context-id={device.id}
+                data-tour-device={device.id}
                 className="surface-card group relative flex flex-col justify-between rounded-xl border border-[var(--border)] p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-lg"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1">
+                    <div data-tour-device-open={device.id} className="space-y-1">
                       <h3 className="font-semibold text-[var(--text-primary)] group-hover:text-amber-500 transition line-clamp-1">
                         <Link
                           href={`/dashboard/${group.slug}/${device.id}`}

@@ -128,6 +128,7 @@ export default function DashboardPage() {
         <button
           id="create-group-button"
           type="button"
+          data-tour="add-group"
           onClick={() => setShowCreate(true)}
           className="inline-flex h-10 items-center gap-2 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-[#20170a] shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
         >
@@ -136,7 +137,7 @@ export default function DashboardPage() {
         </button>
       </div>
 
-      <section className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2" aria-label={t("Global health overview")}>
+      <section data-tour="overview-metrics" className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2" aria-label={t("Global health overview")}>
         <article className="surface-card rounded-xl border border-[var(--border)] px-5 py-4 sm:px-6">
           <div className="flex items-center gap-1.5">
             <h2 className="eyebrow">{t("Device contact")}</h2>
@@ -203,7 +204,7 @@ export default function DashboardPage() {
         </article>
       </section>
 
-      <section className="mt-8 md:mt-10" aria-label={t("Groups")}>
+      <section data-tour="groups-section" className="mt-8 md:mt-10" aria-label={t("Groups")}>
         <div className="mb-4 flex items-center gap-2.5">
           <h2 className="eyebrow">{t("Groups")}</h2>
           <span className="rounded-md border border-[var(--border)] px-1.5 py-0.5 font-mono text-[0.5625rem] text-[var(--text-muted)]">
@@ -221,11 +222,14 @@ export default function DashboardPage() {
               const activeCount = groupDevices.filter((d) => d.status === "ACTIVE" && hasRecentContact(d)).length;
               const alertCount = unresolved.filter((a) => a.groupId === group.id).length;
 
+              const isDemoGroup = group.id === "demo-group-sentrix";
+
               return (
                 <div
                   key={group.id}
                   data-context-type="group"
                   data-context-id={group.id}
+                  data-tour-group={group.slug}
                   className={`surface-card group relative flex min-h-[150px] flex-col rounded-xl border p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-lg ${
                     alertCount ? "border-red-500/30" : "border-[var(--border)]"
                   }`}
@@ -233,22 +237,31 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between gap-2">
                     <Link
                       href={`/dashboard/${group.slug}`}
-                      className="text-sm font-semibold tracking-[-0.02em] text-[var(--text-primary)] hover:text-amber-500 transition line-clamp-1"
+                      data-tour-group-open={group.slug}
+                      className="inline-flex min-w-0 items-center gap-2 rounded-md text-sm font-semibold tracking-[-0.02em] text-[var(--text-primary)] hover:text-amber-500 transition"
                     >
-                      {group.name}
+                      <span className="line-clamp-1">{group.name}</span>
+                      {isDemoGroup && (
+                        <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[0.625rem] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                          {t("Demo")}
+                        </span>
+                      )}
                     </Link>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        data-tour-group-delete={group.id}
                         title={`${t("Delete")} ${group.name}`}
                         aria-label={`${t("Delete")} ${group.name}`}
                         onClick={async (e) => {
                           e.preventDefault();
                           e.stopPropagation();
                           const ok = await confirm({
-                            title: "Delete Group",
-                            message: t('Are you sure you want to delete "{name}" ? The group must be empty before it can be deleted.').replace("{name}", group.name),
-                            confirmText: "Delete Group",
+                            title: isDemoGroup ? "Delete Demo Group" : "Delete Group",
+                            message: isDemoGroup
+                              ? t('Remove "{name}" and all of its sample demo sensor and alert data?').replace("{name}", group.name)
+                              : t('Are you sure you want to delete "{name}" ? The group must be empty before it can be deleted.').replace("{name}", group.name),
+                            confirmText: isDemoGroup ? "Delete Demo Group" : "Delete Group",
                             type: "danger",
                           });
                           if (ok) {
