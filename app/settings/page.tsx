@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Suspense, useState, type FormEvent } from "react";
 import { AppShell } from "../components/app-shell";
+import { AlertScheduleCard } from "../components/alert-schedule-card";
 import { useSentrix } from "../lib/sentrix-store";
 import { useTheme } from "../lib/theme-context";
 import { T, useLanguage } from "../lib/language-context";
@@ -78,6 +79,7 @@ function SettingsContent() {
       <h1 className="text-2xl font-semibold"><T>Settings</T></h1>
       <div className="mt-6 space-y-6">
         <ProfileForm key={userId} initialName={userProfile.name} />
+        <AlertScheduleCard />
         <AppearanceSettings />
       </div>
     </AppShell>

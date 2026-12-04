@@ -37,12 +37,61 @@ function AlertsContent() {
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   const {
     ready,
+    userId,
     alerts,
     devices,
     groups,
     submitAlertFeedback,
     resolveAlert,
   } = useSentrix();
+
+  const [alertSchedule, setAlertSchedule] = useState<{
+    enabled: boolean;
+    activeStart: string;
+    activeEnd: string;
+    days: number[];
+  }>({ enabled: true, activeStart: "07:00", activeEnd: "21:00", days: [0, 1, 2, 3, 4, 5, 6] });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !userId) return;
+    const load = () => {
+      try {
+        const raw = window.localStorage.getItem(`sentrix_alert_schedule_v1:${userId}`);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<typeof alertSchedule>;
+        setAlertSchedule({
+          enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
+          activeStart: typeof parsed.activeStart === "string" ? parsed.activeStart : "07:00",
+          activeEnd: typeof parsed.activeEnd === "string" ? parsed.activeEnd : "21:00",
+          days: Array.isArray(parsed.days) && parsed.days.length > 0 ? parsed.days : [0, 1, 2, 3, 4, 5, 6],
+        });
+      } catch {
+        /* Ignore invalid storage data. */
+      }
+    };
+    const raf = window.requestAnimationFrame(load);
+    window.addEventListener("sentrix:alert-schedule-changed", load);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("sentrix:alert-schedule-changed", load);
+    };
+  }, [userId]);
+
+  const inQuietHours = useMemo(() => {
+    if (!alertSchedule.enabled) return false;
+    const current = new Date(now);
+    if (!alertSchedule.days.includes(current.getDay())) return true;
+    const toMin = (hhmm: string) => {
+      const [h, m] = hhmm.split(":").map(Number);
+      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+    };
+    const cur = current.getHours() * 60 + current.getMinutes();
+    const start = toMin(alertSchedule.activeStart);
+    const end = toMin(alertSchedule.activeEnd);
+    if (start === end) return false;
+    const active = start < end ? cur >= start && cur < end : cur >= start || cur < end;
+    return !active;
+  }, [alertSchedule, now]);
 
   // Top-bar Filter Controls
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
@@ -132,6 +181,27 @@ function AlertsContent() {
               )}
             </div>
           </div>
+
+          <Link
+            href="/settings#alert-schedule"
+            className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition hover:border-amber-500/50 ${
+              inQuietHours
+                ? "border-indigo-400/35 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <span aria-hidden="true">{alertSchedule.enabled ? (inQuietHours ? "🌙" : "🔔") : "🔔"}</span>
+            <span>
+              {alertSchedule.enabled
+                ? inQuietHours
+                  ? t("Quiet hours until {time}").replace("{time}", alertSchedule.activeStart)
+                  : `${t("Alerts ON")} ${alertSchedule.activeStart}–${alertSchedule.activeEnd}`
+                : t("Alerts ON 24/7")}
+            </span>
+            <span className="font-semibold text-amber-600 dark:text-amber-400">
+              {t("Set hours")} →
+            </span>
+          </Link>
         </div>
         </div>
 

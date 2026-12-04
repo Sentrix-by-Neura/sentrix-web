@@ -29,6 +29,74 @@ function anomalyStats(alerts: Alert[], window: AnomalyWindow) {
 }
 
 const pad = (n: number) => n.toString().padStart(2, "0");
+const ESTIMATED_DAILY_AC_HOURS = 8;
+const ESTIMATED_TARIFF_IDR_PER_KWH = 1700;
+
+function HealthScoreRing({
+  score,
+  tone,
+}: {
+  score: number | null;
+  tone: "good" | "attention" | "warning" | "empty";
+}) {
+  const { t } = useLanguage();
+  const radius = 30;
+  const circumference = 2 * Math.PI * radius;
+  const safeScore = score === null ? 0 : Math.max(0, Math.min(100, score));
+  const strokeDashoffset = circumference - (safeScore / 100) * circumference;
+
+  const strokeClass =
+    tone === "good"
+      ? "text-emerald-500"
+      : tone === "attention"
+        ? "text-red-500"
+        : tone === "warning"
+          ? "text-amber-500"
+          : "text-[var(--border)]";
+
+  return (
+    <div
+      className="relative flex size-20 shrink-0 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--canvas)]/80"
+      aria-label={
+        score === null
+          ? t("AC health score unavailable")
+          : t("AC health score {score} percent").replace("{score}", String(safeScore))
+      }
+    >
+      <svg viewBox="0 0 76 76" className="size-[68px] -rotate-90" aria-hidden="true">
+        <circle
+          cx="38"
+          cy="38"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          className="text-[var(--border)]"
+        />
+        <circle
+          cx="38"
+          cy="38"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          className={`transition-all duration-500 ease-out ${strokeClass}`}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="font-mono text-base font-bold leading-none tracking-tight text-[var(--text-primary)]">
+          {score === null ? "—" : `${safeScore}%`}
+        </span>
+        <span className="mt-0.5 font-mono text-[0.5625rem] uppercase tracking-wider text-[var(--text-muted)]">
+          {t("Health")}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function DailySummaryCard({
   groups,
@@ -43,23 +111,32 @@ function DailySummaryCard({
   onlineCount: number;
   unresolvedAlerts: Alert[];
 }) {
-  const { t } = useLanguage();
-  const startOfToday = new Date();
+  const { t, language } = useLanguage();
+  const now = new Date();
+  const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   const startOfTodayMs = startOfToday.getTime();
+  const startOfMonthMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
   const todayAlerts = alerts.filter((a) => new Date(a.timestamp).getTime() >= startOfTodayMs);
   const todayCount = todayAlerts.length;
   const todayUnresolved = todayAlerts.filter((a) => !a.isResolved).length;
   const todayResolved = todayCount - todayUnresolved;
 
+  const monthAlerts = alerts.filter((a) => new Date(a.timestamp).getTime() >= startOfMonthMs);
+  const monthResolvedSpikes = monthAlerts.filter((a) => a.isResolved && a.actualValue > a.expectedMax).length;
+  const activeSpikes = unresolvedAlerts.filter((a) => a.actualValue > a.expectedMax).length;
+
   const anomalyPool = todayAlerts.length > 0 ? todayAlerts : unresolvedAlerts;
   const spikeCount = anomalyPool.filter((a) => a.actualValue > a.expectedMax).length;
   const dropCount = anomalyPool.filter((a) => a.actualValue < a.expectedMin).length;
 
+  const onlineDevices = devices.filter(hasRecentContact);
   const offlineDevices = devices.filter((d) => !hasRecentContact(d));
   const offlineCount = offlineDevices.length;
-  const calibratingCount = devices.filter((d) => hasRecentContact(d) && d.status === "CALIBRATING").length;
+  const activeMonitoringCount = onlineDevices.filter((d) => d.status === "ACTIVE").length;
+  const calibratingCount = onlineDevices.filter((d) => d.status === "CALIBRATING").length;
+  const feedbackReviewedCount = alerts.filter((a) => a.userFeedback !== null).length;
 
   const affectedDeviceIds = new Set(unresolvedAlerts.map((a) => a.deviceId));
   const affectedCount = affectedDeviceIds.size;
@@ -69,6 +146,49 @@ function DailySummaryCard({
   const topIssueGroup = topIssueDevice ? groups.find((g) => g.id === topIssueDevice.groupId) ?? null : null;
   const firstOfflineDevice = offlineDevices[0] ?? null;
   const firstOfflineGroup = firstOfflineDevice ? groups.find((g) => g.id === firstOfflineDevice.groupId) ?? null : null;
+
+  // Overall AC Health Score (0-100%)
+  const healthScore =
+    devices.length === 0
+      ? null
+      : Math.max(
+          15,
+          Math.min(
+            100,
+            Math.round(
+              100 -
+                (offlineCount / devices.length) * 35 -
+                Math.min(affectedCount, devices.length) * 22 -
+                Math.max(0, unresolvedAlerts.length - affectedCount) * 5
+            )
+          )
+        );
+
+  // Transparent estimated electricity savings this month (%)
+  const onlineRatio = devices.length > 0 ? onlineCount / devices.length : 0;
+  const baseSavingsPct = devices.length > 0 ? Math.round(onlineRatio * 8) : 0;
+  const resolvedBonusPct = Math.min(10, monthResolvedSpikes * 3);
+  const activeSpikePenaltyPct = Math.min(4, activeSpikes * 2);
+  const estimatedSavingsPct =
+    devices.length === 0
+      ? 0
+      : Math.max(activeMonitoringCount > 0 ? 3 : 0, Math.min(18, baseSavingsPct + resolvedBonusPct - activeSpikePenaltyPct));
+  const potentialExtraPct = activeSpikes > 0 ? Math.min(6, activeSpikes * 3) : 0;
+
+  const totalMonitoredWatt = devices.reduce((sum, d) => sum + (typeof d.watt === "number" && d.watt > 0 ? d.watt : 0), 0);
+  const monthlyKwhBaseline = (totalMonitoredWatt / 1000) * ESTIMATED_DAILY_AC_HOURS * 30;
+  const estimatedSavedKwh = Math.round(monthlyKwhBaseline * (estimatedSavingsPct / 100));
+  const estimatedSavedIdr = Math.round((estimatedSavedKwh * ESTIMATED_TARIFF_IDR_PER_KWH) / 1000) * 1000;
+  const formattedIdr = estimatedSavedIdr.toLocaleString(language === "id" ? "id-ID" : "en-US");
+
+  // AI Condition Status
+  type AiMode = "active" | "learning" | "standby";
+  const aiMode: AiMode =
+    activeMonitoringCount > 0
+      ? "active"
+      : calibratingCount > 0
+        ? "learning"
+        : "standby";
 
   type Tone = "good" | "attention" | "warning" | "empty";
   let tone: Tone = "good";
@@ -105,24 +225,28 @@ function DailySummaryCard({
     leadText = t("No electrical anomalies detected today, but please check power or Wi-Fi on offline units.");
   }
 
-  const toneStyles: Record<Tone, { border: string; badge: string; dot: string }> = {
+  const toneStyles: Record<Tone, { border: string; glow: string; badge: string; dot: string }> = {
     good: {
       border: "border-emerald-500/30",
+      glow: "from-emerald-500/[0.06] via-transparent to-transparent",
       badge: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
       dot: "bg-emerald-500",
     },
     attention: {
       border: "border-amber-500/45",
+      glow: "from-amber-500/[0.08] via-transparent to-transparent",
       badge: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
       dot: "bg-red-500 animate-pulse",
     },
     warning: {
       border: "border-amber-500/35",
+      glow: "from-amber-500/[0.06] via-transparent to-transparent",
       badge: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
       dot: "bg-amber-500",
     },
     empty: {
       border: "border-[var(--border)]",
+      glow: "from-amber-500/[0.04] via-transparent to-transparent",
       badge: "border-[var(--border)] bg-[var(--canvas)] text-[var(--text-secondary)]",
       dot: "bg-[var(--text-muted)]",
     },
@@ -152,25 +276,28 @@ function DailySummaryCard({
     <section
       data-tour="daily-summary"
       aria-label={t("Today's Summary")}
-      className={`surface-card mb-5 rounded-2xl border p-5 shadow-sm sm:p-6 ${style.border}`}
+      className={`surface-card relative mb-5 overflow-hidden rounded-2xl border bg-gradient-to-br p-5 shadow-sm sm:p-6 ${style.border} ${style.glow}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="eyebrow">{t("Today's Summary")}</span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[0.6875rem] font-semibold ${style.badge}`}
-            >
-              <span aria-hidden="true" className={`size-1.5 rounded-full ${style.dot}`} />
-              {statusBadge}
-            </span>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <HealthScoreRing score={healthScore} tone={tone} />
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="eyebrow">{t("Today's Summary")}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[0.6875rem] font-semibold ${style.badge}`}
+              >
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${style.dot}`} />
+                {statusBadge}
+              </span>
+            </div>
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
+              {headline}
+            </h2>
+            <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
+              {leadText}
+            </p>
           </div>
-          <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
-            {headline}
-          </h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
-            {leadText}
-          </p>
         </div>
 
         {unresolvedAlerts.length > 0 && (
@@ -184,13 +311,13 @@ function DailySummaryCard({
         )}
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 md:grid-cols-3">
+      <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* 1. Electrical anomalies today */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/75 p-3.5">
           <p className="text-xs font-medium text-[var(--text-secondary)]">
             {t("Electrical anomalies today")}
           </p>
-          <div className="mt-1.5 flex items-baseline gap-2">
+          <div className="mt-2 flex items-baseline gap-2">
             <span
               className={`font-mono text-2xl font-semibold leading-none tracking-tight ${
                 todayCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
@@ -204,41 +331,118 @@ function DailySummaryCard({
               </span>
             )}
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
             {anomalyExplanation}
           </p>
         </div>
 
-        {/* 2. Everyday AC condition */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
-          <p className="text-xs font-medium text-[var(--text-secondary)]">
-            {t("AC status")}
-          </p>
-          <div className="mt-1.5 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-semibold leading-none tracking-tight text-[var(--text-primary)]">
-              {onlineCount} / {devices.length}
+        {/* 2. Estimated monthly electricity savings */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/75 p-3.5">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                {t("Est. savings this month")}
+              </p>
+              <HelpPopover
+                label={t("How savings are estimated")}
+                title={t("How savings are estimated")}
+              >
+                <p>
+                  {t("Estimated from healthy AC monitoring uptime, resolved power spikes this month, and your AC's rated wattage (~8 hrs/day at ~Rp 1,700/kWh). Actual bills vary by usage.")}
+                </p>
+              </HelpPopover>
+            </div>
+            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.5625rem] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              {t("Est.")}
             </span>
-            <span className="text-xs text-[var(--text-secondary)]">{t("monitored")}</span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold leading-none tracking-tight text-emerald-600 dark:text-emerald-400">
+              {devices.length === 0 ? "0%" : `~${estimatedSavingsPct}%`}
+            </span>
+            {totalMonitoredWatt > 0 && estimatedSavedKwh > 0 && (
+              <span className="font-mono text-[0.6875rem] font-medium text-[var(--text-secondary)]">
+                ~{estimatedSavedKwh} kWh · ~Rp {formattedIdr}
+              </span>
+            )}
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500"
+              style={{ width: `${Math.min(100, Math.round((estimatedSavingsPct / 18) * 100))}%` }}
+            />
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
             {devices.length === 0
-              ? t("Connect an AC sensor to begin automatic monitoring.")
-              : offlineCount > 0
-                ? t("{count} offline — check power or Wi-Fi.").replace("{count}", String(offlineCount))
-                : calibratingCount > 0
-                  ? t("{count} still learning normal 7-day usage.").replace("{count}", String(calibratingCount))
-                  : t("Every connected AC is online and reporting normally.")}
+              ? t("Connect an AC sensor to track monthly electricity efficiency.")
+              : potentialExtraPct > 0
+                ? t("Fix active alerts to unlock ~{pct}% more estimated savings.").replace("{pct}", String(potentialExtraPct))
+                : totalMonitoredWatt === 0
+                  ? t("Add AC wattage in sensor settings to see estimated Rp & kWh.")
+                  : t("From keeping your AC running efficiently without waste.")}
           </p>
         </div>
 
-        {/* 3. Plain next action */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
+        {/* 3. AI Guardian Condition Status */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/75 p-3.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            {t("AI guardian status")}
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-xs font-semibold ${
+                aiMode === "active"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : aiMode === "learning"
+                    ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-2 rounded-full ${
+                  aiMode === "active"
+                    ? "bg-emerald-500 animate-pulse"
+                    : aiMode === "learning"
+                      ? "bg-amber-500 animate-pulse"
+                      : "bg-[var(--text-muted)]"
+                }`}
+              />
+              {aiMode === "active"
+                ? t("AI Active")
+                : aiMode === "learning"
+                  ? t("AI Learning")
+                  : t("AI Standby")}
+            </span>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {aiMode === "active"
+              ? calibratingCount > 0
+                ? t("Guarding {active} AC 24/7 · {calibrating} still learning 7-day pattern.")
+                    .replace("{active}", String(activeMonitoringCount))
+                    .replace("{calibrating}", String(calibratingCount))
+                : t("Watching {online} of {total} AC units 24/7 for abnormal spikes or drops.")
+                    .replace("{online}", String(onlineCount))
+                    .replace("{total}", String(devices.length))
+              : aiMode === "learning"
+                ? t("Learning normal 7-day electricity habits for {count} AC unit(s).").replace("{count}", String(calibratingCount))
+                : t("Waiting for an online AC sensor to begin automatic AI checks.")}
+          </p>
+          {feedbackReviewedCount > 0 && (
+            <p className="mt-1 font-mono text-[0.6875rem] text-amber-600 dark:text-amber-400">
+              {t("Trained with {count} alert review(s)").replace("{count}", String(feedbackReviewedCount))}
+            </p>
+          )}
+        </div>
+
+        {/* 4. Plain next action */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/75 p-3.5">
           <p className="text-xs font-medium text-[var(--text-secondary)]">
             {t("What to do next")}
           </p>
           {topIssueDevice ? (
             <>
-              <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
+              <p className="mt-2 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
                 {topIssueDevice.unitName || topIssueDevice.name}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -258,7 +462,7 @@ function DailySummaryCard({
             </>
           ) : firstOfflineDevice ? (
             <>
-              <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
+              <p className="mt-2 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
                 {firstOfflineDevice.unitName || firstOfflineDevice.name}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -275,11 +479,11 @@ function DailySummaryCard({
               )}
             </>
           ) : devices.length === 0 ? (
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
               {t("Click + Add Group above to create your first room or floor.")}
             </p>
           ) : (
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
               {t("Everything looks healthy right now — no technician visit needed.")}
             </p>
           )}

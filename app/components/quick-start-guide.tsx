@@ -92,7 +92,7 @@ const TOUR_STEPS: readonly TourStep[] = [
     mode: "explain",
     section: "Dashboard",
     title: "Quick Daily Summary",
-    body: "Want just the bottom line? Check here first to see how many electrical anomalies happened today, whether your ACs are healthy, and what action to take next — without technical jargon.",
+    body: "Want just the bottom line? Check your AC Health Score, today's electrical anomalies, estimated monthly electricity savings, AI protection status, and next action here — without technical jargon.",
     placement: "bottom",
   },
   {
