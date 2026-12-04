@@ -86,6 +86,16 @@ const DEMO_SENSOR_ROUTE = `${DEMO_GROUP_ROUTE}/${DEMO_DEVICE_ID}`;
 
 const TOUR_STEPS: readonly TourStep[] = [
   {
+    id: "dashboard-daily-summary",
+    route: "/dashboard",
+    target: { attr: "data-tour", value: "daily-summary" },
+    mode: "explain",
+    section: "Dashboard",
+    title: "Quick Daily Summary",
+    body: "Want just the bottom line? Check here first to see how many electrical anomalies happened today, whether your ACs are healthy, and what action to take next — without technical jargon.",
+    placement: "bottom",
+  },
+  {
     id: "dashboard-overview",
     route: "/dashboard",
     target: { attr: "data-tour", value: "overview-metrics" },

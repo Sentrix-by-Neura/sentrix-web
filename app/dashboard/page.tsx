@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { useSentrix, hasRecentContact, type Alert } from "../lib/sentrix-store";
+import { useSentrix, hasRecentContact, type Alert, type Device, type Group } from "../lib/sentrix-store";
 import { useConfirm } from "../components/confirm-modal";
 import { HelpPopover } from "../components/help-popover";
 import { useLanguage } from "../lib/language-context";
@@ -29,6 +29,265 @@ function anomalyStats(alerts: Alert[], window: AnomalyWindow) {
 }
 
 const pad = (n: number) => n.toString().padStart(2, "0");
+
+function DailySummaryCard({
+  groups,
+  devices,
+  alerts,
+  onlineCount,
+  unresolvedAlerts,
+}: {
+  groups: Group[];
+  devices: Device[];
+  alerts: Alert[];
+  onlineCount: number;
+  unresolvedAlerts: Alert[];
+}) {
+  const { t } = useLanguage();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfTodayMs = startOfToday.getTime();
+
+  const todayAlerts = alerts.filter((a) => new Date(a.timestamp).getTime() >= startOfTodayMs);
+  const todayCount = todayAlerts.length;
+  const todayUnresolved = todayAlerts.filter((a) => !a.isResolved).length;
+  const todayResolved = todayCount - todayUnresolved;
+
+  const anomalyPool = todayAlerts.length > 0 ? todayAlerts : unresolvedAlerts;
+  const spikeCount = anomalyPool.filter((a) => a.actualValue > a.expectedMax).length;
+  const dropCount = anomalyPool.filter((a) => a.actualValue < a.expectedMin).length;
+
+  const offlineDevices = devices.filter((d) => !hasRecentContact(d));
+  const offlineCount = offlineDevices.length;
+  const calibratingCount = devices.filter((d) => hasRecentContact(d) && d.status === "CALIBRATING").length;
+
+  const affectedDeviceIds = new Set(unresolvedAlerts.map((a) => a.deviceId));
+  const affectedCount = affectedDeviceIds.size;
+
+  const latestUnresolved = [...unresolvedAlerts].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0] ?? null;
+  const topIssueDevice = latestUnresolved ? devices.find((d) => d.id === latestUnresolved.deviceId) ?? null : null;
+  const topIssueGroup = topIssueDevice ? groups.find((g) => g.id === topIssueDevice.groupId) ?? null : null;
+  const firstOfflineDevice = offlineDevices[0] ?? null;
+  const firstOfflineGroup = firstOfflineDevice ? groups.find((g) => g.id === firstOfflineDevice.groupId) ?? null : null;
+
+  type Tone = "good" | "attention" | "warning" | "empty";
+  let tone: Tone = "good";
+  let statusBadge = t("All Good");
+  let headline = t("All AC units are running normally");
+  let leadText =
+    todayResolved > 0
+      ? t("All electrical anomalies today have already been checked and resolved.")
+      : t("No unusual electrical activity detected today. No action needed.");
+
+  if (devices.length === 0) {
+    tone = "empty";
+    statusBadge = t("Getting Started");
+    headline = t("No AC units are being monitored yet");
+    leadText = t("Create a location group and connect your first sensor to receive simple daily health updates.");
+  } else if (unresolvedAlerts.length > 0) {
+    tone = "attention";
+    statusBadge = t("Needs Attention");
+    headline =
+      affectedCount === 1
+        ? t("1 AC unit needs a check")
+        : t("{count} AC units need a check").replace("{count}", String(affectedCount));
+    leadText =
+      todayCount > 0
+        ? t("Sentrix spotted unusual electricity usage today that may point to a dirty filter, icing, or heavy AC load.")
+        : t("There are still unresolved electrical anomalies waiting to be checked by your team.");
+  } else if (offlineCount > 0) {
+    tone = "warning";
+    statusBadge = t("Check Connection");
+    headline =
+      offlineCount === 1
+        ? t("1 AC sensor is not sending updates")
+        : t("{count} AC sensors are not sending updates").replace("{count}", String(offlineCount));
+    leadText = t("No electrical anomalies detected today, but please check power or Wi-Fi on offline units.");
+  }
+
+  const toneStyles: Record<Tone, { border: string; badge: string; dot: string }> = {
+    good: {
+      border: "border-emerald-500/30",
+      badge: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+      dot: "bg-emerald-500",
+    },
+    attention: {
+      border: "border-amber-500/45",
+      badge: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
+      dot: "bg-red-500 animate-pulse",
+    },
+    warning: {
+      border: "border-amber-500/35",
+      badge: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      dot: "bg-amber-500",
+    },
+    empty: {
+      border: "border-[var(--border)]",
+      badge: "border-[var(--border)] bg-[var(--canvas)] text-[var(--text-secondary)]",
+      dot: "bg-[var(--text-muted)]",
+    },
+  };
+
+  let anomalyExplanation = t("No unusual power spikes or drops today.");
+  if (todayCount > 0) {
+    if (spikeCount > 0 && dropCount > 0) {
+      anomalyExplanation = t("Power both spiked higher and dropped lower than normal.");
+    } else if (spikeCount > 0) {
+      anomalyExplanation = t("Electricity usage spiked higher than usual — could be dirty filters or heavy load.");
+    } else if (dropCount > 0) {
+      anomalyExplanation = t("Electricity usage dropped lower than usual — check AC power or cooling.");
+    } else {
+      anomalyExplanation = t("Unusual electrical behavior was recorded today.");
+    }
+  } else if (unresolvedAlerts.length > 0) {
+    anomalyExplanation = t("{count} unresolved anomaly from earlier still needs review.").replace(
+      "{count}",
+      String(unresolvedAlerts.length)
+    );
+  }
+
+  const style = toneStyles[tone];
+
+  return (
+    <section
+      data-tour="daily-summary"
+      aria-label={t("Today's Summary")}
+      className={`surface-card mb-5 rounded-2xl border p-5 shadow-sm sm:p-6 ${style.border}`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="eyebrow">{t("Today's Summary")}</span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[0.6875rem] font-semibold ${style.badge}`}
+            >
+              <span aria-hidden="true" className={`size-1.5 rounded-full ${style.dot}`} />
+              {statusBadge}
+            </span>
+          </div>
+          <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
+            {headline}
+          </h2>
+          <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
+            {leadText}
+          </p>
+        </div>
+
+        {unresolvedAlerts.length > 0 && (
+          <Link
+            href="/alerts"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-[#20170a] shadow-sm shadow-amber-500/20 transition hover:bg-amber-400"
+          >
+            {t("Review Alerts")}
+            <span aria-hidden="true">→</span>
+          </Link>
+        )}
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 md:grid-cols-3">
+        {/* 1. Electrical anomalies today */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            {t("Electrical anomalies today")}
+          </p>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span
+              className={`font-mono text-2xl font-semibold leading-none tracking-tight ${
+                todayCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
+              }`}
+            >
+              {todayCount}
+            </span>
+            {todayUnresolved > 0 && (
+              <span className="rounded-md bg-red-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-red-600 dark:text-red-400">
+                {t("{count} unchecked").replace("{count}", String(todayUnresolved))}
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {anomalyExplanation}
+          </p>
+        </div>
+
+        {/* 2. Everyday AC condition */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            {t("AC status")}
+          </p>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="font-mono text-2xl font-semibold leading-none tracking-tight text-[var(--text-primary)]">
+              {onlineCount} / {devices.length}
+            </span>
+            <span className="text-xs text-[var(--text-secondary)]">{t("monitored")}</span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {devices.length === 0
+              ? t("Connect an AC sensor to begin automatic monitoring.")
+              : offlineCount > 0
+                ? t("{count} offline — check power or Wi-Fi.").replace("{count}", String(offlineCount))
+                : calibratingCount > 0
+                  ? t("{count} still learning normal 7-day usage.").replace("{count}", String(calibratingCount))
+                  : t("Every connected AC is online and reporting normally.")}
+          </p>
+        </div>
+
+        {/* 3. Plain next action */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            {t("What to do next")}
+          </p>
+          {topIssueDevice ? (
+            <>
+              <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
+                {topIssueDevice.unitName || topIssueDevice.name}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                {topIssueDevice.roomLocation
+                  ? `${topIssueDevice.roomLocation} — ${t("Have a technician inspect this unit.")}`
+                  : t("Have a technician inspect this AC unit.")}
+              </p>
+              {topIssueGroup && (
+                <Link
+                  href={`/dashboard/${topIssueGroup.slug}/${topIssueDevice.id}`}
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-500 dark:text-amber-400"
+                >
+                  {t("Open AC unit")}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              )}
+            </>
+          ) : firstOfflineDevice ? (
+            <>
+              <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)] line-clamp-1">
+                {firstOfflineDevice.unitName || firstOfflineDevice.name}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                {t("Check that this sensor has power and your Wi-Fi router is online.")}
+              </p>
+              {firstOfflineGroup && (
+                <Link
+                  href={`/dashboard/${firstOfflineGroup.slug}/${firstOfflineDevice.id}`}
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-500 dark:text-amber-400"
+                >
+                  {t("Check sensor")}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              )}
+            </>
+          ) : devices.length === 0 ? (
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {t("Click + Add Group above to create your first room or floor.")}
+            </p>
+          ) : (
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {t("Everything looks healthy right now — no technician visit needed.")}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function CreateGroupModal({ onClose }: { onClose: () => void }) {
   const { t } = useLanguage();
@@ -136,6 +395,14 @@ export default function DashboardPage() {
           {t("Add Group")}
         </button>
       </div>
+
+      <DailySummaryCard
+        groups={groups}
+        devices={currentDevices}
+        alerts={currentAlerts}
+        onlineCount={online}
+        unresolvedAlerts={unresolved}
+      />
 
       <section data-tour="overview-metrics" className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2" aria-label={t("Global health overview")}>
         <article className="surface-card rounded-xl border border-[var(--border)] px-5 py-4 sm:px-6">
