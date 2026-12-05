@@ -436,6 +436,7 @@ function setupDetailPage({ device, language = "en" }) {
       if (name.endsWith("device-location-meta")) return { resizeLocationPhoto: async () => "" };
       if (name.endsWith("telemetry-chart")) return { TelemetryChart: () => null };
       if (name.endsWith("operating-metrics")) return { OperatingMetrics: () => null };
+      if (name.endsWith("ac-recommendations-card")) return { AcRecommendationsCard: () => null };
       if (name.endsWith("telemetry-export")) return { TelemetryExport: () => null };
       if (name.endsWith("sensor-detail.module.css")) return new Proxy({}, { get: (_, k) => String(k) });
       if (name.endsWith("tokens.css")) return {};

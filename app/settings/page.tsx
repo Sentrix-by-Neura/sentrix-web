@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, useState, type FormEvent } from "react";
 import { AppShell } from "../components/app-shell";
 import { AlertScheduleCard } from "../components/alert-schedule-card";
+import { BestPracticeSettingsCard } from "../components/best-practice-settings-card";
 import { useSentrix } from "../lib/sentrix-store";
 import { useTheme } from "../lib/theme-context";
 import { T, useLanguage } from "../lib/language-context";
@@ -41,7 +42,11 @@ function AppearanceSettings() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <section aria-labelledby="appearance-heading" className="surface-card space-y-4 rounded-xl border border-[var(--border)] p-4 sm:p-6">
+    <section
+      data-tour="settings-appearance"
+      aria-labelledby="appearance-heading"
+      className="surface-card space-y-4 rounded-xl border border-[var(--border)] p-4 sm:p-6"
+    >
       <h2 id="appearance-heading" className="text-lg font-semibold sm:text-base">{t("Appearance")}</h2>
       <fieldset className="flex flex-wrap gap-3">
         <legend className="sr-only">{t("Color theme")}</legend>
@@ -80,6 +85,7 @@ function SettingsContent() {
       <div className="mt-6 space-y-6">
         <ProfileForm key={userId} initialName={userProfile.name} />
         <AlertScheduleCard />
+        <BestPracticeSettingsCard />
         <AppearanceSettings />
       </div>
     </AppShell>

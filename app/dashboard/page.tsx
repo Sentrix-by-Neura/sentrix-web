@@ -6,6 +6,12 @@ import { useSentrix, hasRecentContact, type Alert, type Device, type Group } fro
 import { useConfirm } from "../components/confirm-modal";
 import { HelpPopover } from "../components/help-popover";
 import { useLanguage } from "../lib/language-context";
+import {
+  DEFAULT_BEST_PRACTICE_PREFS,
+  analyzeAlertBestPractice,
+  formatTemplate,
+  loadBestPracticePrefs,
+} from "../lib/best-practices";
 
 type AnomalyWindow = "24h" | "7d";
 
@@ -112,6 +118,8 @@ function DailySummaryCard({
   unresolvedAlerts: Alert[];
 }) {
   const { t, language } = useLanguage();
+  const { userId } = useSentrix();
+  const bestPracticePrefs = loadBestPracticePrefs(userId ?? null);
   const now = new Date();
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
@@ -144,6 +152,13 @@ function DailySummaryCard({
   const latestUnresolved = [...unresolvedAlerts].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0] ?? null;
   const topIssueDevice = latestUnresolved ? devices.find((d) => d.id === latestUnresolved.deviceId) ?? null : null;
   const topIssueGroup = topIssueDevice ? groups.find((g) => g.id === topIssueDevice.groupId) ?? null : null;
+  const topIssueAdvice = latestUnresolved
+    ? analyzeAlertBestPractice({
+        alert: latestUnresolved,
+        device: topIssueDevice ?? undefined,
+        prefs: bestPracticePrefs ?? DEFAULT_BEST_PRACTICE_PREFS,
+      })
+    : null;
   const firstOfflineDevice = offlineDevices[0] ?? null;
   const firstOfflineGroup = firstOfflineDevice ? groups.find((g) => g.id === firstOfflineDevice.groupId) ?? null : null;
 
@@ -446,9 +461,11 @@ function DailySummaryCard({
                 {topIssueDevice.unitName || topIssueDevice.name}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                {topIssueDevice.roomLocation
-                  ? `${topIssueDevice.roomLocation} — ${t("Have a technician inspect this unit.")}`
-                  : t("Have a technician inspect this AC unit.")}
+                {topIssueAdvice
+                  ? formatTemplate(t(topIssueAdvice.actionKey), topIssueAdvice.params)
+                  : topIssueDevice.roomLocation
+                    ? `${topIssueDevice.roomLocation} — ${t("Have a technician inspect this unit.")}`
+                    : t("Have a technician inspect this AC unit.")}
               </p>
               {topIssueGroup && (
                 <Link

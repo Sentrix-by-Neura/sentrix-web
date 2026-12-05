@@ -105,6 +105,7 @@ export function AlertScheduleCard() {
   return (
     <section
       id="alert-schedule"
+      data-tour="settings-alert-schedule"
       aria-labelledby="alert-schedule-heading"
       className="surface-card space-y-5 rounded-xl border border-[var(--border)] p-4 sm:p-6"
     >

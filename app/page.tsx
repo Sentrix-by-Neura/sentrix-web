@@ -43,6 +43,9 @@ export default function Home() {
           </div>
 
           <nav data-landing-intro className="hidden items-center gap-6 xl:gap-8 text-sm xl:text-base font-medium text-[var(--text-secondary)] lg:flex">
+            <a className="whitespace-nowrap transition hover:text-[var(--text-primary)]" href="#demo">
+              {t("Demo")}
+            </a>
             <a className="whitespace-nowrap transition hover:text-[var(--text-primary)]" href="#overview">
               {t("Overview")}
             </a>
@@ -100,6 +103,13 @@ export default function Home() {
         {mobileMenuOpen && (
           <div ref={panelRef} className="absolute inset-x-0 top-full max-h-[calc(100dvh-var(--landing-navbar-height))] overflow-y-auto border-t border-[var(--border)] bg-[var(--canvas)]/98 px-5 py-5 shadow-2xl backdrop-blur-xl sm:px-8 lg:hidden animate-in slide-in-from-top-2 duration-200">
             <nav className="mx-auto max-w-lg flex flex-col space-y-1">
+              <a
+                href="#demo"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg px-3.5 py-2.5 text-base font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-amber-500 transition"
+              >
+                {t("Demo")}
+              </a>
               <a
                 href="#overview"
                 onClick={() => setMobileMenuOpen(false)}
@@ -211,6 +221,63 @@ export default function Home() {
               <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">0</dd>
             </div>
           </dl>
+        </div>
+      </section>
+
+      {/* 2. Section #demo: Product Demo Video Showcase */}
+      <section id="demo" className="relative isolate scroll-mt-20 border-t border-[var(--border)] bg-[var(--surface)]/40 px-6 py-16 sm:px-8 sm:py-24">
+        <div className="mx-auto max-w-[1280px]">
+          <div className="mx-auto max-w-2xl text-center">
+            <p data-landing-reveal className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-500">
+              {t("LIVE WALKTHROUGH")}
+            </p>
+            <h2 data-landing-reveal className="mt-2 text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl lg:text-5xl">
+              {t("See Sentrix in action.")}
+            </h2>
+            <p data-landing-reveal className="mt-4 text-base sm:text-lg leading-relaxed text-[var(--text-secondary)]">
+              {t("Watch how our clamp sensor streams real-time AC current draw to the dashboard and flags electrical anomalies before equipment fails.")}
+            </p>
+          </div>
+
+          <div data-landing-reveal className="relative mx-auto mt-10 max-w-[1040px] sm:mt-12">
+            <div className="overflow-hidden rounded-2xl border-2 border-amber-500/30 bg-[#151613] p-3 text-stone-100 shadow-2xl sm:p-4">
+              {/* Top telemetry bar */}
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-3 px-1">
+                <div className="flex items-center gap-2.5">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
+                  </span>
+                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
+                    {t("SENTRIX DEMO")}
+                  </span>
+                </div>
+
+                <a
+                  href="https://youtu.be/mJjGGuDXE5k?si=8NbwIamQeRu-LEAc"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/80 px-2.5 py-1 font-mono text-[0.6875rem] text-stone-300 transition hover:border-amber-500/40 hover:text-amber-400"
+                >
+                  {t("Open on YouTube")}
+                  <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+
+              {/* 16:9 Responsive YouTube Embed */}
+              <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-stone-800 bg-black">
+                <iframe
+                  className="absolute inset-0 h-full w-full"
+                  src="https://www.youtube-nocookie.com/embed/mJjGGuDXE5k?rel=0&modestbranding=1"
+                  title={t("Sentrix Product Demo")}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                  loading="lazy"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -666,6 +733,11 @@ export default function Home() {
                 {t("Architecture")}
               </h3>
               <ul className="mt-4 space-y-2.5">
+                <li>
+                  <a className="text-sm text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]" href="#demo">
+                    {t("Product Demo")}
+                  </a>
+                </li>
                 <li>
                   <a className="text-sm text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]" href="#overview">
                     {t("Climate Overview")}

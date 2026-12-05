@@ -27,9 +27,14 @@ import {
 } from "../lib/sentrix-store";
 
 const STORAGE_KEY_PREFIX = "sentrix_quick_guide_seen_v2:";
+const SETTINGS_STORAGE_KEY_PREFIX = "sentrix_settings_guide_seen_v1:";
 
 function seenStorageKey(userId: string | null): string {
   return `${STORAGE_KEY_PREFIX}${userId ?? "anon"}`;
+}
+
+function settingsSeenStorageKey(userId: string | null): string {
+  return `${SETTINGS_STORAGE_KEY_PREFIX}${userId ?? "anon"}`;
 }
 const SPOT_PADDING = 8;
 const ARROW_SIZE = 36;
@@ -69,17 +74,54 @@ interface SpotlightRect {
   height: number;
 }
 
+type TourKind = "main" | "settings";
+
 interface TutorialContextValue {
   open: boolean;
   startTour: () => void;
+  startSettingsTour: () => void;
   closeTour: () => void;
 }
 
 const TutorialContext = createContext<TutorialContextValue>({
   open: false,
   startTour: () => {},
+  startSettingsTour: () => {},
   closeTour: () => {},
 });
+
+const SETTINGS_TOUR_STEPS: readonly TourStep[] = [
+  {
+    id: "settings-alert-schedule",
+    route: "/settings",
+    target: { attr: "data-tour", value: "settings-alert-schedule" },
+    mode: "explain",
+    section: "Settings",
+    title: "Alert Active Hours",
+    body: "Set what hours Sentrix can send alerts so your sleep is never disturbed. By default, alerts stay ON from 07:00 to 21:00 and stay quiet overnight while still saving anomalies to your history.",
+    placement: "bottom",
+  },
+  {
+    id: "settings-ac-thresholds",
+    route: "/settings",
+    target: { attr: "data-tour", value: "settings-ac-thresholds" },
+    mode: "explain",
+    section: "Settings",
+    title: "AC Best Practice Thresholds",
+    body: "Customize when Sentrix warns that a non-inverter AC is set too cold (default ≤ 20°C) and adjust your recommended energy-saving target range (default 23–25°C).",
+    placement: "top",
+  },
+  {
+    id: "settings-appearance",
+    route: "/settings",
+    target: { attr: "data-tour", value: "settings-appearance" },
+    mode: "explain",
+    section: "Settings",
+    title: "Profile & Appearance",
+    body: "Switch between Light and Dark mode here or update your profile name above. You can replay this Settings guide anytime using Quick Guide in the top bar.",
+    placement: "top",
+  },
+];
 
 const DEMO_GROUP_ROUTE = `/dashboard/${DEMO_GROUP_SLUG}`;
 const DEMO_SENSOR_ROUTE = `${DEMO_GROUP_ROUTE}/${DEMO_DEVICE_ID}`;
@@ -875,7 +917,7 @@ function SpotlightTourOverlay({
                 onClick={onNext}
                 className="min-h-9 rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-[#20170a] transition hover:bg-amber-400"
               >
-                {t("Next")}
+                {stepIndex === steps.length - 1 ? t("Got it") : t("Next")}
               </button>
             )}
           </div>
@@ -890,21 +932,27 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { userId, groups, enableDemoWorkspace, disableDemoWorkspace } = useSentrix();
   const [open, setOpen] = useState(false);
+  const [activeTour, setActiveTour] = useState<TourKind>("main");
   const [stepIndex, setStepIndex] = useState(0);
 
   const hasDemoGroup = groups.some((group) => group.id === DEMO_GROUP_ID);
+  const activeSteps = activeTour === "settings" ? SETTINGS_TOUR_STEPS : TOUR_STEPS;
 
   const finishTour = useCallback((removeTempDemo: boolean) => {
     setOpen(false);
     try {
-      window.localStorage.setItem(seenStorageKey(userId), "1");
+      const key =
+        activeTour === "settings"
+          ? settingsSeenStorageKey(userId)
+          : seenStorageKey(userId);
+      window.localStorage.setItem(key, "1");
     } catch {
       // Ignore storage access errors in private browsing.
     }
-    if (removeTempDemo) {
+    if (activeTour === "main" && removeTempDemo) {
       disableDemoWorkspace(false);
     }
-  }, [disableDemoWorkspace, userId]);
+  }, [activeTour, disableDemoWorkspace, userId]);
 
   const closeTour = useCallback(() => {
     finishTour(true);
@@ -916,6 +964,7 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
 
   const startTour = useCallback(() => {
     enableDemoWorkspace();
+    setActiveTour("main");
     setStepIndex(0);
     setOpen(true);
     const firstRoute = TOUR_STEPS[0].route;
@@ -925,21 +974,31 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
     }
   }, [enableDemoWorkspace, router]);
 
+  const startSettingsTour = useCallback(() => {
+    setActiveTour("settings");
+    setStepIndex(0);
+    setOpen(true);
+    const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+    if (normalizePath(currentPath) !== "/settings") {
+      router.push("/settings");
+    }
+  }, [router]);
+
   const goToStep = useCallback(
     (nextIndex: number) => {
       if (nextIndex < 0) return;
-      if (nextIndex >= TOUR_STEPS.length) {
+      if (nextIndex >= activeSteps.length) {
         completeTour();
         return;
       }
-      const nextStep = TOUR_STEPS[nextIndex];
+      const nextStep = activeSteps[nextIndex];
       setStepIndex(nextIndex);
       const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
       if (nextStep && normalizePath(currentPath) !== normalizePath(nextStep.route)) {
         router.push(nextStep.route);
       }
     },
-    [completeTour, router]
+    [activeSteps, completeTour, router]
   );
 
   const handleNext = useCallback(() => {
@@ -951,8 +1010,8 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
   }, [goToStep, stepIndex]);
 
   const value = useMemo(
-    () => ({ open, startTour, closeTour }),
-    [open, startTour, closeTour]
+    () => ({ open, startTour, startSettingsTour, closeTour }),
+    [open, startTour, startSettingsTour, closeTour]
   );
 
   return (
@@ -961,7 +1020,7 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
       {open && (
         <Suspense fallback={null}>
           <SpotlightTourOverlay
-            steps={TOUR_STEPS}
+            steps={activeSteps}
             stepIndex={stepIndex}
             hasDemoGroup={hasDemoGroup}
             onNext={handleNext}
@@ -978,35 +1037,65 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
 export function QuickStartGuide({ autoOpen = false }: { autoOpen?: boolean }) {
   const { t } = useLanguage();
   const { userId, groups } = useSentrix();
-  const { open, startTour } = useContext(TutorialContext);
-  const autoCheckedUserRef = useRef<string | null>(null);
+  const { open, startTour, startSettingsTour } = useContext(TutorialContext);
+  const autoCheckedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!autoOpen || !userId || open || autoCheckedUserRef.current === userId) return;
+    if (!autoOpen || !userId || open || typeof window === "undefined") return;
+    const isSettingsPage = normalizePath(window.location.pathname) === "/settings";
+    const scopeKey = `${userId}:${isSettingsPage ? "settings" : "main"}`;
+    if (autoCheckedKeyRef.current === scopeKey) return;
+
+    if (isSettingsPage) {
+      try {
+        if (!window.localStorage.getItem(settingsSeenStorageKey(userId))) {
+          const timer = window.setTimeout(() => {
+            autoCheckedKeyRef.current = scopeKey;
+            startSettingsTour();
+          }, 300);
+          return () => window.clearTimeout(timer);
+        }
+        autoCheckedKeyRef.current = scopeKey;
+      } catch {
+        // Ignore storage access errors in private browsing.
+      }
+      return;
+    }
+
     const hasRealGroups = groups.some((group) => group.id !== DEMO_GROUP_ID);
     if (hasRealGroups) {
-      autoCheckedUserRef.current = userId;
+      autoCheckedKeyRef.current = scopeKey;
       return;
     }
     try {
       if (!window.localStorage.getItem(seenStorageKey(userId))) {
         const timer = window.setTimeout(() => {
-          autoCheckedUserRef.current = userId;
+          autoCheckedKeyRef.current = scopeKey;
           startTour();
         }, 300);
         return () => window.clearTimeout(timer);
       }
-      autoCheckedUserRef.current = userId;
+      autoCheckedKeyRef.current = scopeKey;
     } catch {
       // Ignore storage access errors in private browsing.
     }
-  }, [autoOpen, groups, open, startTour, userId]);
+  }, [autoOpen, groups, open, startSettingsTour, startTour, userId]);
+
+  const handleTriggerClick = () => {
+    const isSettingsPage =
+      typeof window !== "undefined" && normalizePath(window.location.pathname) === "/settings";
+    if (isSettingsPage) {
+      startSettingsTour();
+    } else {
+      startTour();
+    }
+  };
 
   return (
     <button
       type="button"
       data-tour="quick-guide-trigger"
-      onClick={startTour}
+      onClick={handleTriggerClick}
       aria-label={t("Quick Guide")}
       title={t("Quick Guide")}
       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"

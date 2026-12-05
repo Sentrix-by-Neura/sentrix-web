@@ -199,7 +199,7 @@ function buildDemoOperatingReading(nowMs = Date.now()): OperatingReading {
     timestamp: new Date(nowMs - 5_000).toISOString(),
     rms_current: 4.82,
     current_temperature: 15.4,
-    target_temperature: 22.0,
+    target_temperature: 18.0,
     remote_power_on: true,
     remote_power_observed_at: new Date(nowMs - 5_000).toISOString(),
     load_active: true,

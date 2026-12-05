@@ -35,6 +35,14 @@ function renderRoute(path, { devices = [archived], sensorId = archived.id, expec
     if (name.endsWith("telemetry-chart")) return { TelemetryChart: () => createElement("div", null, "Preserved telemetry chart") };
     if (name.endsWith("telemetry-export")) return { TelemetryExport: ({ deviceId }) => { if (expectedTelemetryId) assert.equal(deviceId, expectedTelemetryId); return createElement("button", null, "Export all data (CSV)"); } };
     if (name.endsWith("operating-metrics")) return { OperatingMetrics: () => createElement("div", null, "Operating metrics") };
+    if (name.endsWith("ac-recommendations-card")) return { AcRecommendationsCard: () => null };
+    if (name.endsWith("best-practices")) return {
+      BEST_PRACTICE_EVENT: "sentrix:best-practice-prefs-changed",
+      DEFAULT_BEST_PRACTICE_PREFS: { tooColdThreshold: 20, idealMin: 23, idealMax: 25 },
+      loadBestPracticePrefs: () => ({ tooColdThreshold: 20, idealMin: 23, idealMax: 25 }),
+      analyzeAlertBestPractice: () => ({ causeKey: "cause", actionKey: "action" }),
+      formatTemplate: (template) => template,
+    };
     if (name.endsWith("app-shell")) return { AppShell: ({ children }) => children };
     if (name.endsWith(".module.css")) return { default: {} };
     if (name.endsWith("tokens.css")) return {};

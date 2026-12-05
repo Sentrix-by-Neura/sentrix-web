@@ -12,6 +12,7 @@ import styles from "./sensor-detail.module.css";
 import "./tokens.css";
 import { T, useLanguage } from "../../../lib/language-context";
 import { HelpPopover } from "../../../components/help-popover";
+import { AcRecommendationsCard } from "../../../components/ac-recommendations-card";
 
 function EditLocationModal({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t } = useLanguage();
@@ -405,6 +406,14 @@ function SensorAnalyticsContent() {
       <div data-tour="sensor-metrics">
         <OperatingMetrics device={device} {...operating} />
       </div>
+
+      {!device.archivedAt && (
+        <AcRecommendationsCard
+          device={device}
+          reading={operating.reading}
+          alerts={localAlerts}
+        />
+      )}
 
       <div data-tour="sensor-chart">
         <TelemetryChart key={device.id} deviceId={device.id} />

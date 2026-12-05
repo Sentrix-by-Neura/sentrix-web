@@ -6,6 +6,14 @@ import { AppShell } from "../components/app-shell";
 import { HelpPopover } from "../components/help-popover";
 import { useSentrix } from "../lib/sentrix-store";
 import { T, useLanguage, type Language } from "../lib/language-context";
+import {
+  BEST_PRACTICE_EVENT,
+  DEFAULT_BEST_PRACTICE_PREFS,
+  analyzeAlertBestPractice,
+  formatTemplate,
+  loadBestPracticePrefs,
+  type BestPracticePrefs,
+} from "../lib/best-practices";
 
 type DateFilter = "all" | "24h" | "7d";
 type StatusFilter = "all" | "unresolved" | "resolved";
@@ -51,9 +59,11 @@ function AlertsContent() {
     activeEnd: string;
     days: number[];
   }>({ enabled: true, activeStart: "07:00", activeEnd: "21:00", days: [0, 1, 2, 3, 4, 5, 6] });
+  const [bestPracticePrefs, setBestPracticePrefs] = useState<BestPracticePrefs>(DEFAULT_BEST_PRACTICE_PREFS);
 
   useEffect(() => {
     if (typeof window === "undefined" || !userId) return;
+    const loadPrefs = () => setBestPracticePrefs(loadBestPracticePrefs(userId));
     const load = () => {
       try {
         const raw = window.localStorage.getItem(`sentrix_alert_schedule_v1:${userId}`);
@@ -69,11 +79,16 @@ function AlertsContent() {
         /* Ignore invalid storage data. */
       }
     };
-    const raf = window.requestAnimationFrame(load);
+    const raf = window.requestAnimationFrame(() => {
+      load();
+      loadPrefs();
+    });
     window.addEventListener("sentrix:alert-schedule-changed", load);
+    window.addEventListener(BEST_PRACTICE_EVENT, loadPrefs);
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("sentrix:alert-schedule-changed", load);
+      window.removeEventListener(BEST_PRACTICE_EVENT, loadPrefs);
     };
   }, [userId]);
 
@@ -469,6 +484,38 @@ function AlertsContent() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Possible Cause & Non-Inverter Best Practice Advice */}
+                    {!device?.archivedAt && !alert.isResolved && (() => {
+                      const advice = analyzeAlertBestPractice({
+                        alert,
+                        device,
+                        prefs: bestPracticePrefs,
+                        schedule: alertSchedule,
+                      });
+                      return (
+                        <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/[0.05] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                              {t("Possible cause & best practice")}
+                            </span>
+                            <Link
+                              href="/settings#ac-preferences"
+                              className="text-[0.6875rem] font-medium text-[var(--text-muted)] transition hover:text-amber-500"
+                            >
+                              {t("Temperature rules")} →
+                            </Link>
+                          </div>
+                          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {formatTemplate(t(advice.causeKey), advice.params)}
+                          </p>
+                          <p className="mt-1.5 text-xs font-medium text-[var(--text-primary)]">
+                            <span className="text-amber-600 dark:text-amber-400">{t("Tip")}: </span>
+                            {formatTemplate(t(advice.actionKey), advice.params)}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                     {/* Card Bottom: Human-in-the-Loop Validation & Actions */}
                     {device?.archivedAt ? <p className="mt-5 border-t border-[var(--border)] pt-4 text-sm text-[var(--text-secondary)]">{t("Archived sensor history")}</p> : <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-4">
