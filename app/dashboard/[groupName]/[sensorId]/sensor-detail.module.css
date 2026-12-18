@@ -99,6 +99,7 @@
   .status { font-size: .875rem; }
   .control { font-size: .9375rem; }
   .legend { font-size: .875rem; }
+  .tooltip { font-size: .9375rem; line-height: 1.5; max-width: calc(100vw - 2rem); }
   .panel { padding: 16px; }
 }
 

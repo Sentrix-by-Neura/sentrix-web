@@ -6,6 +6,14 @@ import { AppShell } from "../components/app-shell";
 import { HelpPopover } from "../components/help-popover";
 import { useSentrix } from "../lib/sentrix-store";
 import { T, useLanguage, type Language } from "../lib/language-context";
+import {
+  BEST_PRACTICE_EVENT,
+  DEFAULT_BEST_PRACTICE_PREFS,
+  analyzeAlertBestPractice,
+  formatTemplate,
+  loadBestPracticePrefs,
+  type BestPracticePrefs,
+} from "../lib/best-practices";
 
 type DateFilter = "all" | "24h" | "7d";
 type StatusFilter = "all" | "unresolved" | "resolved";
@@ -37,12 +45,68 @@ function AlertsContent() {
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   const {
     ready,
+    userId,
     alerts,
     devices,
     groups,
     submitAlertFeedback,
     resolveAlert,
   } = useSentrix();
+
+  const [alertSchedule, setAlertSchedule] = useState<{
+    enabled: boolean;
+    activeStart: string;
+    activeEnd: string;
+    days: number[];
+  }>({ enabled: true, activeStart: "07:00", activeEnd: "21:00", days: [0, 1, 2, 3, 4, 5, 6] });
+  const [bestPracticePrefs, setBestPracticePrefs] = useState<BestPracticePrefs>(DEFAULT_BEST_PRACTICE_PREFS);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !userId) return;
+    const loadPrefs = () => setBestPracticePrefs(loadBestPracticePrefs(userId));
+    const load = () => {
+      try {
+        const raw = window.localStorage.getItem(`sentrix_alert_schedule_v1:${userId}`);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<typeof alertSchedule>;
+        setAlertSchedule({
+          enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
+          activeStart: typeof parsed.activeStart === "string" ? parsed.activeStart : "07:00",
+          activeEnd: typeof parsed.activeEnd === "string" ? parsed.activeEnd : "21:00",
+          days: Array.isArray(parsed.days) && parsed.days.length > 0 ? parsed.days : [0, 1, 2, 3, 4, 5, 6],
+        });
+      } catch {
+        /* Ignore invalid storage data. */
+      }
+    };
+    const raf = window.requestAnimationFrame(() => {
+      load();
+      loadPrefs();
+    });
+    window.addEventListener("sentrix:alert-schedule-changed", load);
+    window.addEventListener(BEST_PRACTICE_EVENT, loadPrefs);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("sentrix:alert-schedule-changed", load);
+      window.removeEventListener(BEST_PRACTICE_EVENT, loadPrefs);
+    };
+  }, [userId]);
+
+  const inQuietHours = useMemo(() => {
+    if (!alertSchedule.enabled) return false;
+    const current = new Date(now);
+    if (!alertSchedule.days.includes(current.getDay())) return true;
+    const toMin = (hhmm: string) => {
+      const [h, m] = hhmm.split(":").map(Number);
+      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+    };
+    const cur = current.getHours() * 60 + current.getMinutes();
+    const start = toMin(alertSchedule.activeStart);
+    const end = toMin(alertSchedule.activeEnd);
+    if (start === end) return false;
+    const active = start < end ? cur >= start && cur < end : cur >= start || cur < end;
+    return !active;
+  }, [alertSchedule, now]);
 
   // Top-bar Filter Controls
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
@@ -111,6 +175,7 @@ function AlertsContent() {
         <div>
           <Link
             href="/dashboard"
+            data-tour="alerts-back-dashboard"
             className="mb-2 inline-flex min-h-10 items-center text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           >
             {t("← Back to Dashboard")}
@@ -131,6 +196,27 @@ function AlertsContent() {
               )}
             </div>
           </div>
+
+          <Link
+            href="/settings#alert-schedule"
+            className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition hover:border-amber-500/50 ${
+              inQuietHours
+                ? "border-indigo-400/35 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <span aria-hidden="true">{alertSchedule.enabled ? (inQuietHours ? "🌙" : "🔔") : "🔔"}</span>
+            <span>
+              {alertSchedule.enabled
+                ? inQuietHours
+                  ? t("Quiet hours until {time}").replace("{time}", alertSchedule.activeStart)
+                  : `${t("Alerts ON")} ${alertSchedule.activeStart}–${alertSchedule.activeEnd}`
+                : t("Alerts ON 24/7")}
+            </span>
+            <span className="font-semibold text-amber-600 dark:text-amber-400">
+              {t("Set hours")} →
+            </span>
+          </Link>
         </div>
         </div>
 
@@ -152,7 +238,7 @@ function AlertsContent() {
         )}
 
         {/* Filter Controls (Top Bar) */}
-        <div className="surface-card rounded-2xl border border-[var(--border)] p-4 shadow-sm">
+        <div data-tour="alerts-filters" className="surface-card rounded-2xl border border-[var(--border)] p-4 shadow-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {/* Filter 1: Date */}
             <div>
@@ -268,6 +354,7 @@ function AlertsContent() {
                   key={alert.id}
                   data-context-type="alert"
                   data-context-id={alert.id}
+                  data-tour-alert={alert.id}
                   className={`surface-card rounded-2xl border transition shadow-sm ${
                     device?.archivedAt || alert.isResolved
                       ? "border-[var(--border)] opacity-85"
@@ -397,6 +484,38 @@ function AlertsContent() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Possible Cause & Non-Inverter Best Practice Advice */}
+                    {!device?.archivedAt && !alert.isResolved && (() => {
+                      const advice = analyzeAlertBestPractice({
+                        alert,
+                        device,
+                        prefs: bestPracticePrefs,
+                        schedule: alertSchedule,
+                      });
+                      return (
+                        <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/[0.05] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                              {t("Possible cause & best practice")}
+                            </span>
+                            <Link
+                              href="/settings#ac-preferences"
+                              className="text-[0.6875rem] font-medium text-[var(--text-muted)] transition hover:text-amber-500"
+                            >
+                              {t("Temperature rules")} →
+                            </Link>
+                          </div>
+                          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {formatTemplate(t(advice.causeKey), advice.params)}
+                          </p>
+                          <p className="mt-1.5 text-xs font-medium text-[var(--text-primary)]">
+                            <span className="text-amber-600 dark:text-amber-400">{t("Tip")}: </span>
+                            {formatTemplate(t(advice.actionKey), advice.params)}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                     {/* Card Bottom: Human-in-the-Loop Validation & Actions */}
                     {device?.archivedAt ? <p className="mt-5 border-t border-[var(--border)] pt-4 text-sm text-[var(--text-secondary)]">{t("Archived sensor history")}</p> : <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-4">

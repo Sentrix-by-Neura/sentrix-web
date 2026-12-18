@@ -16,6 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 import { ConfirmProvider } from "./components/confirm-modal";
+import { TutorialProvider } from "./components/quick-start-guide";
 
 export const metadata: Metadata = {
   title: "Sentrix",
@@ -38,7 +39,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-[var(--canvas)] text-[var(--text-primary)]">
         <LanguageProvider><ThemeProvider>
           <SentrixProvider>
-            <ConfirmProvider>{children}</ConfirmProvider>
+            <ConfirmProvider>
+              <TutorialProvider>{children}</TutorialProvider>
+            </ConfirmProvider>
           </SentrixProvider>
         </ThemeProvider></LanguageProvider>
       </body>

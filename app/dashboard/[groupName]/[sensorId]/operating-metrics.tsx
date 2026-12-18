@@ -30,8 +30,8 @@ export function OperatingMetrics({ device, reading, loading, error }: {
           </dd>
         </div>
         <div>
-          <dt>{t("Room Temperature")}</dt>
-          <dd className={pending ? styles.skeleton : undefined}>{pending ? <span className="sr-only">{t("Loading room temperature")}</span> : t(temperature(reading?.current_temperature))}</dd>
+          <dt>{t("Discharge Air Temperature")}</dt>
+          <dd className={pending ? styles.skeleton : undefined}>{pending ? <span className="sr-only">{t("Loading discharge air temperature")}</span> : t(temperature(reading?.current_temperature))}</dd>
         </div>
         <div>
           <dt>{t("Target Temperature")}</dt>

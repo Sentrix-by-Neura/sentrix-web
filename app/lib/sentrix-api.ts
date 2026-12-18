@@ -12,6 +12,7 @@ export type DeviceRow = {
   unit_name?: string | null;
   room_location?: string | null;
   location_photo_url?: string | null;
+  watt?: number | null;
 };
 export type AlertRow = {
   id: string; device_id: string; group_id: string; timestamp: string;
