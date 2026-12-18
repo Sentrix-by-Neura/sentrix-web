@@ -7,7 +7,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const MODEL_PATH = "/models/sentrix-enclosure.glb";
 const INITIAL_ROTATION_Y = -0.35;
-const TARGET_MODEL_HEIGHT = 3.2;
+const TARGET_MODEL_SIZE = 2.6;
 const DRAG_SENSITIVITY = 0.009;
 
 type ViewerStatus = "loading" | "ready" | "error";
@@ -16,6 +16,46 @@ interface HeroEnclosure3DProps {
   className?: string;
   hintLabel?: string;
   ariaLabel?: string;
+}
+
+function createGrainBumpTexture(): THREE.CanvasTexture | null {
+  const size = 128;
+  const grainCanvas = document.createElement("canvas");
+  grainCanvas.width = size;
+  grainCanvas.height = size;
+  const ctx = grainCanvas.getContext("2d");
+  if (!ctx) return null;
+
+  const imageData = ctx.createImageData(size, size);
+  const data = imageData.data;
+  // Deterministic LCG micro-grain so the texture is crisp and consistent across renders.
+  let seed = 0x51a7e3;
+  for (let i = 0; i < data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const v = 96 + ((seed >>> 24) & 63);
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+  ctx.putImageData(imageData, 0, 0);
+
+  const texture = new THREE.CanvasTexture(grainCanvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(8, 8);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function isEffectivelyVisible(object: THREE.Object3D, root: THREE.Object3D): boolean {
+  let curr: THREE.Object3D | null = object;
+  while (curr) {
+    if (!curr.visible) return false;
+    if (curr === root) break;
+    curr = curr.parent;
+  }
+  return true;
 }
 
 function disposeMaterial(material: THREE.Material) {
@@ -59,6 +99,7 @@ export function HeroEnclosure3D({
     let roomEnv: RoomEnvironment | null = null;
     let envTarget: THREE.WebGLRenderTarget | null = null;
     let loadedModel: THREE.Object3D | null = null;
+    let grainTexture: THREE.CanvasTexture | null = null;
     let rafId = 0;
 
     try {
@@ -81,7 +122,7 @@ export function HeroEnclosure3D({
     canvas.setAttribute("aria-hidden", "true");
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.02;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(canvas);
@@ -95,17 +136,19 @@ export function HeroEnclosure3D({
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
-    const keyLight = new THREE.DirectionalLight(0xfff8eb, 1.6);
+    const keyLight = new THREE.DirectionalLight(0xfff8eb, 1.5);
     keyLight.position.set(4, 5, 6);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.5);
     fillLight.position.set(-5, 2, 3);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf59e0b, 1.0);
+    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.95);
     rimLight.position.set(3, 2, -5);
     scene.add(rimLight);
+
+    grainTexture = createGrainBumpTexture();
 
     const pivotGroup = new THREE.Group();
     pivotGroup.rotation.y = INITIAL_ROTATION_Y;
@@ -141,8 +184,8 @@ export function HeroEnclosure3D({
         const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
         const distV = halfH / Math.tan(vFov / 2);
         const distH = maxRadius / Math.tan(hFov / 2);
-        const distance = Math.max(distV, distH) * 1.18 + maxRadius * 0.35;
-        camera.position.set(0, 0.15, distance);
+        const distance = Math.max(distV, distH) * 1.08 + maxRadius * 0.22;
+        camera.position.set(0, 0.12, distance);
         camera.lookAt(0, 0, 0);
       }
 
@@ -304,28 +347,72 @@ export function HeroEnclosure3D({
         const model = gltf.scene;
         loadedModel = model;
 
-        const fullBox = new THREE.Box3().setFromObject(model);
-        const fullSize = fullBox.getSize(new THREE.Vector3());
-        const fullCenter = fullBox.getCenter(new THREE.Vector3());
+        model.traverse((obj) => {
+          if (/^DS18B20_/i.test(obj.name)) {
+            obj.visible = false;
+          }
+
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+
+              if (mat.name === "Mat_PIR_HDPE" && grainTexture) {
+                mat.bumpMap = grainTexture;
+                mat.bumpScale = 0.012;
+                mat.needsUpdate = true;
+              } else if (mat.name === "Mat_Lid_Accent" && grainTexture) {
+                mat.bumpMap = grainTexture;
+                mat.bumpScale = 0.004;
+                mat.needsUpdate = true;
+              } else if (mat.name === "Mat_Shell_White" && grainTexture) {
+                mat.bumpMap = grainTexture;
+                mat.bumpScale = 0.003;
+                mat.needsUpdate = true;
+              } else if (mat.name === "Mat_Sentrix_Logo") {
+                mat.depthWrite = false;
+                mat.polygonOffset = true;
+                mat.polygonOffsetFactor = -1;
+                mat.needsUpdate = true;
+              }
+            }
+          }
+        });
+
+        model.updateMatrixWorld(true);
+
+        const visibleBox = new THREE.Box3();
+        model.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && isEffectivelyVisible(obj, model)) {
+            visibleBox.expandByObject(obj);
+          }
+        });
+
+        if (visibleBox.isEmpty()) {
+          visibleBox.setFromObject(model);
+        }
+
+        const visibleSize = visibleBox.getSize(new THREE.Vector3());
+        const visibleCenter = visibleBox.getCenter(new THREE.Vector3());
 
         const shell = model.getObjectByName("Sentrix_Base_Shell");
-        let pivotX = fullCenter.x;
-        let pivotZ = fullCenter.z;
+        let pivotX = visibleCenter.x;
+        let pivotZ = visibleCenter.z;
         if (shell) {
           const shellCenter = new THREE.Box3().setFromObject(shell).getCenter(new THREE.Vector3());
           pivotX = shellCenter.x;
           pivotZ = shellCenter.z;
         }
-        const pivotY = fullCenter.y;
+        const pivotY = visibleCenter.y;
 
-        const scale = TARGET_MODEL_HEIGHT / Math.max(fullSize.y, 1);
+        const scale = TARGET_MODEL_SIZE / Math.max(visibleSize.x, visibleSize.y, 1);
         model.scale.setScalar(scale);
         model.position.set(-pivotX * scale, -pivotY * scale, -pivotZ * scale);
         pivotGroup.add(model);
 
         let maxRadius = 0;
-        for (const cx of [fullBox.min.x, fullBox.max.x]) {
-          for (const cz of [fullBox.min.z, fullBox.max.z]) {
+        for (const cx of [visibleBox.min.x, visibleBox.max.x]) {
+          for (const cz of [visibleBox.min.z, visibleBox.max.z]) {
             const dx = (cx - pivotX) * scale;
             const dz = (cz - pivotZ) * scale;
             maxRadius = Math.max(maxRadius, Math.hypot(dx, dz));
@@ -333,7 +420,7 @@ export function HeroEnclosure3D({
         }
 
         framingBounds = {
-          halfH: (fullSize.y * scale) / 2,
+          halfH: (visibleSize.y * scale) / 2,
           maxRadius,
         };
 
@@ -363,6 +450,7 @@ export function HeroEnclosure3D({
       if (loadedModel) {
         disposeObject3D(loadedModel);
       }
+      grainTexture?.dispose();
       envTarget?.dispose();
       roomEnv?.dispose();
       renderer?.dispose();
