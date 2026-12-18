@@ -511,4 +511,6 @@ export const indonesian: Record<string, string> = {
   "Room & AC photo": "Foto Ruangan & AC",
   "Tap photo to enlarge": "Ketuk foto untuk memperbesar",
   "← Back to Dashboard": "← Kembali ke Dasbor",
+  "Drag to rotate": "Geser untuk memutar",
+  "Interactive 3D Sentrix enclosure — drag horizontally to rotate": "Enklosur 3D Sentrix interaktif — geser secara horizontal untuk memutar",
 };

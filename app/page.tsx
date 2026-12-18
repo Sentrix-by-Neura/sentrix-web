@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import type { User } from "@supabase/supabase-js";
 import { Brand } from "./components/brand";
 import { LandingCircuit } from "./components/landing-circuit";
@@ -14,6 +15,11 @@ import { supabase } from "./lib/supabase-browser";
 import { useDisclosure } from "./lib/use-disclosure";
 import { useLanguage } from "./lib/language-context";
 import { LanguageToggle } from "./components/language-toggle";
+
+const HeroEnclosure3D = dynamic(
+  () => import("./components/hero-enclosure-3d").then((mod) => mod.HeroEnclosure3D),
+  { ssr: false },
+);
 
 export default function Home() {
   const { t } = useLanguage();
@@ -171,46 +177,58 @@ export default function Home() {
           />
         </svg>
 
-        <div className="mx-auto w-full max-w-[1280px]">
-          <h1 data-landing-intro className="max-w-[14ch] text-balance text-[clamp(2.75rem,7vw,6rem)] font-semibold leading-[0.99] tracking-[-0.055em]">
-            {t("Catch AC faults early.")}
-          </h1>
+        <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-6">
+          <div className="relative z-10 lg:col-span-7">
+            <h1 data-landing-intro className="max-w-[14ch] text-balance text-[clamp(2.75rem,7vw,6rem)] font-semibold leading-[0.99] tracking-[-0.055em] lg:text-[clamp(2.75rem,5.2vw,5.25rem)]">
+              {t("Catch AC faults early.")}
+            </h1>
 
-          <p data-landing-intro className="mt-6 max-w-[54ch] text-base leading-relaxed text-[var(--text-secondary)] sm:mt-8 sm:text-xl">
-            {t("Clamp our non-invasive current sensor onto your AC distribution panel. Sentrix learns each unit's normal 7-day electrical rhythm in Amps and alerts your maintenance team the moment power draw drifts outside safe bounds.")}
-          </p>
+            <p data-landing-intro className="mt-6 max-w-[54ch] text-base leading-relaxed text-[var(--text-secondary)] sm:mt-8 sm:text-xl">
+              {t("Clamp our non-invasive current sensor onto your AC distribution panel. Sentrix learns each unit's normal 7-day electrical rhythm in Amps and alerts your maintenance team the moment power draw drifts outside safe bounds.")}
+            </p>
 
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:gap-4">
-            <Link
-              data-landing-intro
-              href={signedIn ? "/dashboard" : "/signup"}
-              className="inline-flex min-h-12 items-center justify-center rounded-lg bg-amber-500 px-6 py-3 text-center text-base font-semibold text-[#17140d] transition-colors hover:bg-amber-400"
-            >
-              {t(signedIn ? "Open Dashboard →" : "Start Monitoring Your AC Fleet →")}
-            </Link>
-            <a
-              data-landing-intro
-              href="#how-it-works"
-              className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-6 py-3 text-center text-base font-semibold transition-colors hover:bg-[var(--surface-hover)]"
-            >
-              {t("See How It Works")}
-            </a>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:gap-4">
+              <Link
+                data-landing-intro
+                href={signedIn ? "/dashboard" : "/signup"}
+                className="inline-flex min-h-12 items-center justify-center rounded-lg bg-amber-500 px-6 py-3 text-center text-base font-semibold text-[#17140d] transition-colors hover:bg-amber-400"
+              >
+                {t(signedIn ? "Open Dashboard →" : "Start Monitoring Your AC Fleet →")}
+              </Link>
+              <a
+                data-landing-intro
+                href="#how-it-works"
+                className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-6 py-3 text-center text-base font-semibold transition-colors hover:bg-[var(--surface-hover)]"
+              >
+                {t("See How It Works")}
+              </a>
+            </div>
+
+            <dl className="mt-12 grid max-w-2xl grid-cols-3 items-start gap-3 sm:mt-16 sm:gap-8">
+              <div data-landing-intro className="flex flex-col-reverse gap-1.5">
+                <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("RMS current sampling")}</dt>
+                <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">{t("1 min")}</dd>
+              </div>
+              <div data-landing-intro className="flex flex-col-reverse gap-1.5">
+                <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("Baseline calibration")}</dt>
+                <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">{t("7 days")}</dd>
+              </div>
+              <div data-landing-intro className="flex flex-col-reverse gap-1.5">
+                <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("Wires to cut")}</dt>
+                <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">0</dd>
+              </div>
+            </dl>
           </div>
 
-          <dl className="mt-12 grid max-w-2xl grid-cols-3 items-start gap-3 sm:mt-16 sm:gap-8">
-            <div data-landing-intro className="flex flex-col-reverse gap-1.5">
-              <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("RMS current sampling")}</dt>
-              <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">{t("1 min")}</dd>
-            </div>
-            <div data-landing-intro className="flex flex-col-reverse gap-1.5">
-              <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("Baseline calibration")}</dt>
-              <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">{t("7 days")}</dd>
-            </div>
-            <div data-landing-intro className="flex flex-col-reverse gap-1.5">
-              <dt className="text-sm leading-snug text-[var(--text-secondary)]">{t("Wires to cut")}</dt>
-              <dd className="text-2xl font-semibold tracking-tight sm:text-4xl">0</dd>
-            </div>
-          </dl>
+          <div
+            data-landing-intro
+            className="relative z-20 h-[340px] w-full sm:h-[420px] lg:col-span-5 lg:-mr-6 lg:h-[560px] xl:-mr-10 xl:h-[620px]"
+          >
+            <HeroEnclosure3D
+              hintLabel={t("Drag to rotate")}
+              ariaLabel={t("Interactive 3D Sentrix enclosure — drag horizontally to rotate")}
+            />
+          </div>
         </div>
       </section>
 
