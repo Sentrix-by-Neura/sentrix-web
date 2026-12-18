@@ -122,12 +122,13 @@ export function HeroEnclosure3D({
     canvas.setAttribute("aria-hidden", "true");
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
+    scene.environmentIntensity = 0.55;
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -136,15 +137,15 @@ export function HeroEnclosure3D({
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
-    const keyLight = new THREE.DirectionalLight(0xfff8eb, 1.5);
-    keyLight.position.set(4, 5, 6);
+    const keyLight = new THREE.DirectionalLight(0xfff8eb, 1.2);
+    keyLight.position.set(3.5, 4.5, 6);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.5);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
     fillLight.position.set(-5, 2, 3);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.95);
+    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.85);
     rimLight.position.set(3, 2, -5);
     scene.add(rimLight);
 
@@ -353,21 +354,18 @@ export function HeroEnclosure3D({
           }
 
           if (obj instanceof THREE.Mesh) {
+            const hasUv = Boolean(obj.geometry.getAttribute("uv"));
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const mat of mats) {
               if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
 
-              if (mat.name === "Mat_PIR_HDPE" && grainTexture) {
+              if (mat.name === "Mat_PIR_HDPE" && grainTexture && hasUv) {
                 mat.bumpMap = grainTexture;
-                mat.bumpScale = 0.012;
+                mat.bumpScale = 0.01;
                 mat.needsUpdate = true;
-              } else if (mat.name === "Mat_Lid_Accent" && grainTexture) {
+              } else if (mat.name === "Mat_Lid_Accent" && grainTexture && hasUv) {
                 mat.bumpMap = grainTexture;
-                mat.bumpScale = 0.004;
-                mat.needsUpdate = true;
-              } else if (mat.name === "Mat_Shell_White" && grainTexture) {
-                mat.bumpMap = grainTexture;
-                mat.bumpScale = 0.003;
+                mat.bumpScale = 0.0025;
                 mat.needsUpdate = true;
               } else if (mat.name === "Mat_Sentrix_Logo") {
                 mat.depthWrite = false;
