@@ -121,14 +121,16 @@ export function HeroEnclosure3D({
     canvas.className = "block h-full w-full outline-none";
     canvas.setAttribute("aria-hidden", "true");
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 0.98;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.34;
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -137,16 +139,27 @@ export function HeroEnclosure3D({
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
-    const keyLight = new THREE.DirectionalLight(0xfff8eb, 1.2);
-    keyLight.position.set(3.5, 4.5, 6);
+    const keyLight = new THREE.DirectionalLight(0xfff7e8, 1.95);
+    keyLight.position.set(3.8, 5.2, 3.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -2.2;
+    keyLight.shadow.camera.right = 2.2;
+    keyLight.shadow.camera.top = 2.2;
+    keyLight.shadow.camera.bottom = -2.2;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 16;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.014;
+    keyLight.shadow.radius = 2.5;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
-    fillLight.position.set(-5, 2, 3);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.28);
+    fillLight.position.set(-5, 1.5, 2.5);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.85);
-    rimLight.position.set(3, 2, -5);
+    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.9);
+    rimLight.position.set(-2.5, 3, -5);
     scene.add(rimLight);
 
     grainTexture = createGrainBumpTexture();
@@ -354,6 +367,9 @@ export function HeroEnclosure3D({
           }
 
           if (obj instanceof THREE.Mesh) {
+            obj.receiveShadow = true;
+            obj.castShadow = !/Logo_Decal/i.test(obj.name);
+
             const hasUv = Boolean(obj.geometry.getAttribute("uv"));
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const mat of mats) {
@@ -366,6 +382,9 @@ export function HeroEnclosure3D({
               } else if (mat.name === "Mat_Lid_Accent" && grainTexture && hasUv) {
                 mat.bumpMap = grainTexture;
                 mat.bumpScale = 0.0025;
+                mat.needsUpdate = true;
+              } else if (mat.name === "Mat_Broco_Plug" || mat.name === "Mat_Uticon_White") {
+                mat.roughness = Math.max(mat.roughness, 0.28);
                 mat.needsUpdate = true;
               } else if (mat.name === "Mat_Sentrix_Logo") {
                 mat.depthWrite = false;
